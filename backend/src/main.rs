@@ -2,6 +2,7 @@ use tracing::error;
 
 mod app;
 mod config;
+mod database;
 mod state;
 
 #[tokio::main]

@@ -1,20 +1,11 @@
-use crate::{config::Configuration, state::AppState};
+use crate::{config::Configuration, database, state::AppState};
 use anyhow::Result;
 use axum::{Router, extract::State, response::IntoResponse, routing::get};
-use sqlx::mysql::MySqlPoolOptions;
 use tracing::info;
 
 pub async fn app() -> Result<()> {
     let config = Configuration::from_env()?;
-
-    info!("connecting to database");
-    let pool = MySqlPoolOptions::new()
-        .max_connections(10)
-        .connect(&config.db_url)
-        .await?;
-
-    info!("successfully connected to database");
-
+    let pool = database::connect(&config.db_url).await?;
     let app = Router::new()
         .route("/", get(index))
         .with_state(AppState { db: pool });
