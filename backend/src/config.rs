@@ -4,6 +4,7 @@ use tracing::error;
 
 pub struct Configuration {
     pub db_url: String,
+    pub port: u16,
 }
 
 impl Configuration {
@@ -26,6 +27,7 @@ impl Configuration {
 
         let config = Self {
             db_url: get("DATABASE_URL"),
+            port: get("PORT").parse().unwrap_or_default(),
         };
 
         if missing_env.len() > 0 {

@@ -9,8 +9,8 @@ pub async fn app() -> Result<()> {
     let app = Router::new()
         .route("/", get(index))
         .with_state(AppState { db: pool.clone() });
-    let address = "0.0.0.0:4343";
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    let address = format!("0.0.0.0:{}", config.port);
+    let listener = tokio::net::TcpListener::bind(&address).await?;
     info!("listening on {address}");
     axum::serve(listener, app)
         .with_graceful_shutdown(on_shutdown_signal())
