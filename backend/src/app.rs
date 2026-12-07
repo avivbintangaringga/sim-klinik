@@ -8,17 +8,20 @@ pub async fn app() -> Result<()> {
     let pool = database::connect(&config.db_url).await?;
     let app = Router::new()
         .route("/", get(index))
-        .with_state(AppState { db: pool });
+        .with_state(AppState { db: pool.clone() });
     let address = "0.0.0.0:4343";
     let listener = tokio::net::TcpListener::bind(address).await?;
     info!("listening on {address}");
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-            info!("shutting down...")
-        })
+        .with_graceful_shutdown(on_shutdown_signal())
         .await?;
+    pool.close().await;
     Ok(())
+}
+
+async fn on_shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    info!("shutting down...");
 }
 
 struct Pegawai {
