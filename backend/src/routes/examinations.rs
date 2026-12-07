@@ -1,14 +1,20 @@
 use axum::{
+    Router,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
+    routing::get,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use tracing::info;
 
 use crate::state::AppState;
 
-pub async fn get_pdf(
+pub fn register_routes() -> Router<AppState> {
+    Router::new().route("/{id}/pdf", get(get_pdf))
+}
+
+async fn get_pdf(
     State(state): State<AppState>,
     Path(encoded_id): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {

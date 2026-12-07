@@ -10,7 +10,14 @@ pub mod resume;
 pub mod users;
 
 pub fn setup_routes() -> Router<AppState> {
+    let api_routes = Router::new()
+        .nest("/auth", auth::register_routes())
+        .nest("/examinations", examinations::register_routes())
+        .nest("/inpatients", inpatients::register_routes())
+        .nest("/resume", resume::register_routes())
+        .nest("/users", users::register_routes());
+
     Router::new()
         .route("/", get(errors::index))
-        .route("/api/examinations/{id}/pdf", get(examinations::get_pdf))
+        .nest("/api", api_routes)
 }
