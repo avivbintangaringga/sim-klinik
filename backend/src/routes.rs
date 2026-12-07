@@ -4,10 +4,12 @@ use crate::state::AppState;
 
 pub mod auth;
 pub mod errors;
-pub mod examination;
+pub mod examinations;
 pub mod resume;
 pub mod users;
 
 pub fn setup_routes() -> Router<AppState> {
-    Router::new().route("/", get(errors::index))
+    Router::new()
+        .route("/", get(errors::index))
+        .route("/api/examinations/{id}/pdf", get(examinations::get_pdf))
 }
