@@ -3,6 +3,7 @@ use tracing::error;
 mod app;
 mod config;
 mod database;
+mod extractor;
 mod report;
 mod routes;
 mod state;
