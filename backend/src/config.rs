@@ -1,3 +1,4 @@
+use anyhow::{Result, bail};
 use dotenvy::{dotenv, var};
 use tracing::error;
 
@@ -6,7 +7,7 @@ pub struct Configuration {
 }
 
 impl Configuration {
-    pub fn from_env() -> Result<Self, String> {
+    pub fn from_env() -> Result<Self> {
         if let Err(_) = dotenv() {
             println!(".env file not found. Skipping...")
         }
@@ -29,7 +30,7 @@ impl Configuration {
 
         if missing_env.len() > 0 {
             let missing_vars = missing_env.join(", ");
-            Err(format!("missing environment vars: {missing_vars}").to_string())
+            bail!("missing environment vars: {missing_vars}")
         } else {
             Ok(config)
         }
