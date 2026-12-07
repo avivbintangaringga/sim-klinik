@@ -5,6 +5,7 @@ use crate::state::AppState;
 pub mod auth;
 pub mod errors;
 pub mod examinations;
+pub mod inpatients;
 pub mod resume;
 pub mod users;
 
