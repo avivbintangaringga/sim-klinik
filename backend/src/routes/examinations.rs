@@ -2,9 +2,7 @@ use std::fs;
 
 use axum::{
     Router,
-    body::{Bytes, HttpBody},
     extract::State,
-    handler,
     http::{StatusCode, header},
     response::{AppendHeaders, IntoResponse},
     routing::get,
