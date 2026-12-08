@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod database;
 mod extractor;
+mod models;
 mod report;
 mod routes;
 mod state;
