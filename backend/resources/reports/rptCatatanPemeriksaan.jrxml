@@ -34,7 +34,20 @@
 		<field name="medication" class="java.lang.String"/>
 		<field name="barcode" class="java.lang.String"/>
 	</dataset>
+	<parameter name="logo" class="java.io.InputStream"/>
+	<parameter name="hospital_name" class="java.lang.String"/>
+	<parameter name="hospital_address" class="java.lang.String"/>
+	<parameter name="hospital_email" class="java.lang.String"/>
+	<parameter name="hospital_phone" class="java.lang.String"/>
+	<parameter name="name" class="java.lang.String"/>
+	<parameter name="gender" class="java.lang.String"/>
+	<parameter name="mr_no" class="java.lang.String"/>
+	<parameter name="room" class="java.lang.String"/>
 	<query language="sql"><![CDATA[]]></query>
+	<field name="datetime" class="java.lang.String"/>
+	<field name="examination" class="java.lang.String"/>
+	<field name="medication" class="java.lang.String"/>
+	<field name="signature" class="java.lang.String"/>
 	<background splitType="Stretch"/>
 	<title height="114" splitType="Stretch">
 		<element kind="staticText" uuid="addde38b-d107-49e4-adea-e8579dd8f92c" x="1" y="58" width="552" height="20" fontName="Tahoma" fontSize="12.0" bold="true" italic="false" hTextAlign="Center" vTextAlign="Middle">
@@ -186,7 +199,7 @@
 						<detailCell height="30" style="Table_TD">
 							<element kind="component" uuid="f3238f3e-e5be-4a76-8c5b-20841ecabc6d" key="" x="0" y="0" width="74" height="30">
 								<component kind="barcode4j:QRCode" errorCorrectionLevel="Q">
-									<codeExpression><![CDATA[$F{barcode}]]></codeExpression>
+									<codeExpression><![CDATA[$F{signature}]]></codeExpression>
 								</component>
 							</element>
 						</detailCell>
