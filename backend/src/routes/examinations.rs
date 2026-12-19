@@ -7,9 +7,9 @@ use axum::{
     response::{AppendHeaders, IntoResponse},
     routing::get,
 };
-use ferroreport::chart::DataKind::Value;
+use indoc::formatdoc;
 use serde::{Deserialize, Serialize};
-use sqlx::types::Json;
+use serde_json::json;
 use time::{Date, Time};
 use tracing::info;
 
@@ -22,7 +22,7 @@ use crate::{
 pub fn register_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}", get(handle_get))
-        .route("/{id}/pdf", get(get_pdf))
+        .route("/{id}/pdf", get(handle_pdf))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
@@ -102,6 +102,85 @@ async fn handle_get(
 
     let json = serde_json::to_value(data).ok();
     Ok(ApiResponse::ok(json, None, None))
+}
+
+async fn handle_pdf(
+    State(state): State<AppState>,
+    Base64Path(id): Base64Path,
+) -> Result<impl IntoResponse, AppError> {
+    let data = sqlx::query_as!(
+        Examination,
+        "select * from pemeriksaan_ranap where no_rawat = ?",
+        id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let patient_data = sqlx::query!(
+        "select
+        p.nm_pasien,
+        ki.kd_kamar
+        from reg_periksa rp
+        inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
+        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+        where rp.no_rawat = ?",
+        id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    #[derive(Debug, Serialize)]
+    struct ExaminationRow {
+        date: String,
+        name: String,
+        room: String,
+        examination: String,
+        medication: String,
+    }
+
+    let mut row_data: Vec<ExaminationRow> = Vec::new();
+    let name = patient_data.nm_pasien.unwrap_or("(Nama Pasien)".into());
+    let room = patient_data.kd_kamar;
+
+    for d in data {
+        let examination = formatdoc!(
+            "
+            S:
+            {}
+
+            O:
+            {}
+
+            A:
+            {}",
+            d.keluhan.unwrap_or("-".into()),
+            d.pemeriksaan.unwrap_or("-".into()),
+            d.penilaian
+        )
+        .trim()
+        .to_string();
+
+        let medication = formatdoc!(
+            "
+            P:
+            {}",
+            d.rtl
+        )
+        .trim()
+        .to_string();
+
+        row_data.push(ExaminationRow {
+            date: format!("{} {}", d.tgl_perawatan, d.jam_rawat).into(),
+            name: String::from(&name),
+            room: String::from(&room),
+            examination: examination,
+            medication: medication,
+        });
+    }
+
+    let body = json!(row_data);
+
+    Ok(ApiResponse::ok(body, None, None))
 }
 
 async fn get_pdf(State(state): State<AppState>, Base64Path(id): Base64Path) -> impl IntoResponse {
