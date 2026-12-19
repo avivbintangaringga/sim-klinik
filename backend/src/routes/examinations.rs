@@ -94,24 +94,4 @@ async fn get_pdf(State(state): State<AppState>, Base64Path(id): Base64Path) -> i
     let pdf = pdf.unwrap_or_default();
 
     (StatusCode::OK, headers, pdf)
-
-    //     let rows = sqlx::query_as!(
-    //         Examination,
-    //         "select no_rawat, keluhan from pemeriksaan_ralan"
-    //     )
-    //     .fetch_all(&state.db)
-    //     .await;
-    //
-    //     match rows {
-    //         Ok(rows) => {
-    //             // let json = serde_json::to_value(&rows).ok();
-    //             ApiResponse::ok(template, None)
-    //         }
-    //         Err(e) => ApiResponse {
-    //             success: false,
-    //             message: "err".into(),
-    //             data: None,
-    //             status: StatusCode::NOT_FOUND,
-    //         },
-    //     }
 }
