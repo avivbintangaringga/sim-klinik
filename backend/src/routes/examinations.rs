@@ -7,19 +7,101 @@ use axum::{
     response::{AppendHeaders, IntoResponse},
     routing::get,
 };
-use serde::Serialize;
+use ferroreport::chart::DataKind::Value;
+use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
+use time::{Date, Time};
 use tracing::info;
 
-use crate::{extractor::Base64Path, models::ApiResponse, state::AppState};
+use crate::{
+    extractor::Base64Path,
+    models::{ApiResponse, AppError},
+    state::AppState,
+};
 
 pub fn register_routes() -> Router<AppState> {
-    Router::new().route("/{id}/pdf", get(get_pdf))
+    Router::new()
+        .route("/{id}", get(handle_get))
+        .route("/{id}/pdf", get(get_pdf))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "enum")]
+pub enum Consciousness {
+    #[sqlx(rename = "Compos Mentis")]
+    #[serde(rename = "Compos Mentis")]
+    ComposMentis,
+    Somnolence,
+    Sopor,
+    Coma,
+    Alert,
+    Confusion,
+    Voice,
+    Pain,
+    Unresponsive,
+    Apatis,
+    Delirium,
+    Meninggal,
+}
+
+impl From<String> for Consciousness {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "Compos Mentis" => Self::ComposMentis,
+            "Somnolence" => Self::Somnolence,
+            "Sopor" => Self::Sopor,
+            "Coma" => Self::Coma,
+            "Alert" => Self::Alert,
+            "Confusion" => Self::Confusion,
+            "Voice" => Self::Voice,
+            "Pain" => Self::Pain,
+            "Unresponsive" => Self::Unresponsive,
+            "Apatis" => Self::Apatis,
+            "Delirium" => Self::Delirium,
+            "Meninggal" => Self::Meninggal,
+            _ => Self::ComposMentis,
+        }
+    }
 }
 
 #[derive(Serialize)]
 struct Examination {
     no_rawat: String,
+    tgl_perawatan: Date,
+    jam_rawat: Time,
+    suhu_tubuh: Option<String>,
+    tensi: String,
+    nadi: Option<String>,
+    respirasi: Option<String>,
+    tinggi: Option<String>,
+    berat: Option<String>,
+    spo2: String,
+    gcs: Option<String>,
+    kesadaran: Consciousness,
     keluhan: Option<String>,
+    pemeriksaan: Option<String>,
+    alergi: Option<String>,
+    penilaian: String,
+    rtl: String,
+    instruksi: String,
+    evaluasi: String,
+    nip: String,
+}
+
+async fn handle_get(
+    State(state): State<AppState>,
+    Base64Path(id): Base64Path,
+) -> Result<impl IntoResponse, AppError> {
+    let data = sqlx::query_as!(
+        Examination,
+        "select * from pemeriksaan_ranap where no_rawat = ?",
+        id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let json = serde_json::to_value(data).ok();
+    Ok(ApiResponse::ok(json, None, None))
 }
 
 async fn get_pdf(State(state): State<AppState>, Base64Path(id): Base64Path) -> impl IntoResponse {
