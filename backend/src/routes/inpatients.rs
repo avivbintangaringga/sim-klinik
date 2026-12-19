@@ -158,7 +158,21 @@ async fn get_all(
         if active_only {
             qb.push(" and ki.tgl_keluar = null");
         } else {
-            //TODO
+            if let (Some(in_date_start), Some(in_date_end)) =
+                (filter.in_date_start, filter.in_date_end)
+            {
+                qb.push(" and ki.tgl_masuk between ");
+                qb.push_bind(in_date_start);
+                qb.push(" and ");
+                qb.push_bind(in_date_end);
+            } else if let (Some(out_date_start), Some(out_date_end)) =
+                (filter.out_date_start, filter.out_date_end)
+            {
+                qb.push(" and ki.tgl_keluar between ");
+                qb.push_bind(out_date_start);
+                qb.push(" and ");
+                qb.push_bind(out_date_end);
+            }
         }
 
         if let Some(q) = filter.q.as_ref() {
@@ -190,7 +204,6 @@ async fn get_all(
             };
 
             let sort_by = sort_by.column();
-
             qb.push(format!(" order by {sort_by} {order}"));
         }
     };
