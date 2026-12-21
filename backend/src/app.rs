@@ -1,11 +1,30 @@
+use std::sync::Arc;
+
 use crate::{config::Configuration, database, routes::setup_routes, state::AppState};
 use anyhow::Result;
 use tracing::info;
+use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 
 pub async fn app() -> Result<()> {
     let config = Configuration::from_env()?;
     let pool = database::connect(&config.db_url).await?;
-    let app = setup_routes().with_state(AppState { db: pool.clone() });
+    let typst_engine = TypstEngine::builder()
+        .with_file_system_resolver("./resources/templates")
+        .with_file_system_resolver("./resources/images")
+        .with_package_file_resolver()
+        .search_fonts_with(
+            TypstKitFontOptions::default()
+                .include_system_fonts(false)
+                .include_dirs(["./resources/fonts"]),
+        )
+        .comemo_evict_max_age(Some(60))
+        .build();
+
+    let state = AppState {
+        db: pool.clone(),
+        typst: Arc::new(typst_engine),
+    };
+    let app = setup_routes().with_state(state);
     let address = format!("0.0.0.0:{}", config.port);
     let listener = tokio::net::TcpListener::bind(&address).await?;
     info!("listening on {address}");

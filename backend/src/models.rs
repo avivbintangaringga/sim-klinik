@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -93,5 +93,17 @@ impl IntoResponse for AppError {
 impl From<sqlx::Error> for AppError {
     fn from(value: sqlx::Error) -> Self {
         Self::Database(value)
+    }
+}
+
+impl From<serde_json::Error> for AppError {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Internal("parsing error".into())
+    }
+}
+
+impl From<header::InvalidHeaderValue> for AppError {
+    fn from(value: header::InvalidHeaderValue) -> Self {
+        Self::Internal("invalid header value".into())
     }
 }
