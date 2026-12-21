@@ -1,38 +1,20 @@
 <!-- Created with Jaspersoft Studio version 7.0.8.final using JasperReports Library version 7.0.8-6f896111  -->
 <jasperReport name="rptCatatanPemeriksaan" language="java" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" uuid="478690f5-e99b-4208-b861-2b8fbb740d5d">
-	<style name="Table_TH" mode="Opaque" backcolor="#F0F8FF">
-		<box>
-			<pen lineWidth="0.5" lineColor="#000000"/>
-			<topPen lineWidth="0.5" lineColor="#000000"/>
-			<leftPen lineWidth="0.5" lineColor="#000000"/>
-			<bottomPen lineWidth="0.5" lineColor="#000000"/>
-			<rightPen lineWidth="0.5" lineColor="#000000"/>
-		</box>
-	</style>
-	<style name="Table_CH" mode="Opaque" backcolor="#BAE2FF">
-		<box>
-			<pen lineWidth="0.5" lineColor="#000000"/>
-			<topPen lineWidth="0.5" lineColor="#000000"/>
-			<leftPen lineWidth="0.5" lineColor="#000000"/>
-			<bottomPen lineWidth="0.5" lineColor="#000000"/>
-			<rightPen lineWidth="0.5" lineColor="#000000"/>
-		</box>
-	</style>
-	<style name="Table_TD" mode="Opaque" backcolor="#FFFFFF">
-		<box>
-			<pen lineWidth="0.5" lineColor="#000000"/>
-			<topPen lineWidth="0.5" lineColor="#000000"/>
-			<leftPen lineWidth="0.5" lineColor="#000000"/>
-			<bottomPen lineWidth="0.5" lineColor="#000000"/>
-			<rightPen lineWidth="0.5" lineColor="#000000"/>
-		</box>
-	</style>
 	<dataset name="Test" uuid="fba23162-06fb-4ab7-83a4-64cf0697ef0a">
+		<parameter name="logo" class="java.io.InputStream"/>
+		<parameter name="hospital_name" class="java.lang.String"/>
+		<parameter name="hospital_address" class="java.lang.String"/>
+		<parameter name="hospital_email" class="java.lang.String"/>
+		<parameter name="hospital_phone" class="java.lang.String"/>
+		<parameter name="name" class="java.lang.String"/>
+		<parameter name="gender" class="java.lang.String"/>
+		<parameter name="mr_no" class="java.lang.String"/>
+		<parameter name="room" class="java.lang.String"/>
 		<query language="sql"><![CDATA[]]></query>
 		<field name="datetime" class="java.lang.String"/>
 		<field name="examination" class="java.lang.String"/>
 		<field name="medication" class="java.lang.String"/>
-		<field name="barcode" class="java.lang.String"/>
+		<field name="signature" class="java.lang.String"/>
 	</dataset>
 	<parameter name="logo" class="java.io.InputStream"/>
 	<parameter name="hospital_name" class="java.lang.String"/>
@@ -49,7 +31,7 @@
 	<field name="medication" class="java.lang.String"/>
 	<field name="signature" class="java.lang.String"/>
 	<background splitType="Stretch"/>
-	<title height="114" splitType="Stretch">
+	<title height="122" splitType="Stretch">
 		<element kind="staticText" uuid="addde38b-d107-49e4-adea-e8579dd8f92c" x="1" y="58" width="552" height="20" fontName="Tahoma" fontSize="12.0" bold="true" italic="false" hTextAlign="Center" vTextAlign="Middle">
 			<paragraph lineSpacing="Single"/>
 			<text><![CDATA[CATATAN PEMERIKSAAN DOKTER]]></text>
@@ -121,7 +103,7 @@
 		<element kind="line" uuid="5445295a-143b-4380-bf48-45a18a86a127" x="0" y="81" width="554" height="1">
 			<pen lineWidth="0.5"/>
 		</element>
-		<element kind="line" uuid="18a6a2a8-09d1-4725-9fa3-98057d6cae7a" x="0" y="156" width="534" height="1">
+		<element kind="line" uuid="18a6a2a8-09d1-4725-9fa3-98057d6cae7a" x="0" y="121" width="552" height="1">
 			<pen lineWidth="0.5"/>
 		</element>
 		<element kind="staticText" uuid="acc39ac0-1524-44ec-a611-36ca1a9081b3" x="316" y="85" width="73" height="10" fontName="Tahoma" fontSize="8.0" bold="false">
@@ -139,71 +121,34 @@
 			<expression><![CDATA[$P{mr_no}]]></expression>
 		</element>
 	</title>
+	<columnHeader height="10">
+		<element kind="staticText" uuid="1633e1f0-80e4-442d-bd29-31e140884516" x="1" y="0" width="75" height="10" fontSize="8.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[Tanggal / Jam]]></text>
+		</element>
+		<element kind="staticText" uuid="6246069b-522a-49c8-8a04-73bf867d331c" x="76" y="0" width="204" height="10" fontSize="8.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[Pemeriksaan / Instruksi Dokter]]></text>
+		</element>
+		<element kind="staticText" uuid="8365ece6-ee96-4518-9636-0010dded1d84" x="280" y="0" width="190" height="10" fontSize="8.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[Pengobatan]]></text>
+		</element>
+		<element kind="staticText" uuid="d28eb5a3-59d7-4136-bf6b-f5b97e8ae009" x="470" y="0" width="83" height="10" fontSize="8.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[TTD]]></text>
+		</element>
+	</columnHeader>
 	<detail>
-		<band height="130" splitType="Stretch">
-			<element kind="component" uuid="b82343b6-3dd3-48fa-849b-26601e64b767" x="0" y="0" width="555" height="130" style="Table_TD">
-				<property name="com.jaspersoft.studio.layout" value="com.jaspersoft.studio.editor.layout.VerticalRowLayout"/>
-				<property name="com.jaspersoft.studio.table.style.table_header" value="Table_TH"/>
-				<property name="com.jaspersoft.studio.table.style.column_header" value="Table_CH"/>
-				<property name="com.jaspersoft.studio.table.style.detail" value="Table_TD"/>
-				<component kind="table">
-					<datasetRun uuid="0fd71894-a916-4487-9424-72132304341b" subDataset="Test">
-						<connectionExpression><![CDATA[$P{REPORT_CONNECTION}]]></connectionExpression>
-					</datasetRun>
-					<column kind="single" uuid="3320c92c-c151-4337-8713-24c879901303" width="90">
-						<property name="com.jaspersoft.studio.components.table.model.column.name" value="Column1"/>
-						<columnHeader height="19" rowSpan="1" style="Table_CH">
-							<element kind="staticText" uuid="a2455428-fcc7-4056-9d24-633c166ec0f4" x="0" y="0" width="90" height="19" fontName="Tahoma" fontSize="8.0" bold="true" hTextAlign="Center" vTextAlign="Middle">
-								<text><![CDATA[Tanggal / Jam]]></text>
-							</element>
-						</columnHeader>
-						<detailCell height="30" style="Table_TD">
-							<element kind="textField" uuid="11cddd77-fcd1-418f-a231-6d9c7c832bc5" x="0" y="0" width="90" height="30" fontName="Tahoma" fontSize="8.0">
-								<expression><![CDATA[$F{datetime}]]></expression>
-							</element>
-						</detailCell>
-					</column>
-					<column kind="single" uuid="a9769476-444a-403a-a64d-1ee2701c47e2" width="210">
-						<property name="com.jaspersoft.studio.components.table.model.column.name" value="Column2"/>
-						<columnHeader height="19" rowSpan="1" style="Table_CH">
-							<element kind="staticText" uuid="7732c468-f9d1-4dd5-8ef4-7fb49c972b1b" x="0" y="0" width="210" height="19" fontName="Tahoma" fontSize="8.0" bold="true" hTextAlign="Center" vTextAlign="Middle">
-								<text><![CDATA[Pemeriksaan / Instruksi Dokter]]></text>
-							</element>
-						</columnHeader>
-						<detailCell height="30" style="Table_TD">
-							<element kind="textField" uuid="aa083828-deab-4771-97df-644b8621662c" x="0" y="0" width="210" height="30" fontName="Tahoma" fontSize="8.0">
-								<expression><![CDATA[$F{examination}]]></expression>
-							</element>
-						</detailCell>
-					</column>
-					<column kind="single" uuid="71a7d8f3-1c0d-491f-9051-a0b942c11272" width="181">
-						<property name="com.jaspersoft.studio.components.table.model.column.name" value="Column3"/>
-						<columnHeader height="19" rowSpan="1" style="Table_CH">
-							<element kind="staticText" uuid="842cfa65-ce66-4fac-be48-e1ae93c8b359" x="0" y="0" width="181" height="19" fontName="Tahoma" fontSize="8.0" bold="true" hTextAlign="Center" vTextAlign="Middle">
-								<text><![CDATA[Pengobatan]]></text>
-							</element>
-						</columnHeader>
-						<detailCell height="30" style="Table_TD">
-							<element kind="textField" uuid="b41200e0-2ff3-4d35-856a-9bf710c4895d" x="0" y="0" width="181" height="30" fontName="Tahoma" fontSize="8.0">
-								<expression><![CDATA[$F{medication}]]></expression>
-							</element>
-						</detailCell>
-					</column>
-					<column kind="single" uuid="edb4d472-b1d5-42ab-8ad0-8858116d0ab7" width="74">
-						<property name="com.jaspersoft.studio.components.table.model.column.name" value="Column4"/>
-						<columnHeader height="19" rowSpan="1" style="Table_CH">
-							<element kind="staticText" uuid="4e5c8622-56d9-43a4-b593-1d39e417e9b9" x="0" y="0" width="74" height="19" fontName="Tahoma" fontSize="8.0" bold="true" hTextAlign="Center" vTextAlign="Middle">
-								<text><![CDATA[TTD]]></text>
-							</element>
-						</columnHeader>
-						<detailCell height="30" style="Table_TD">
-							<element kind="component" uuid="f3238f3e-e5be-4a76-8c5b-20841ecabc6d" key="" x="0" y="0" width="74" height="30">
-								<component kind="barcode4j:QRCode" errorCorrectionLevel="Q">
-									<codeExpression><![CDATA[$F{signature}]]></codeExpression>
-								</component>
-							</element>
-						</detailCell>
-					</column>
+		<band height="26" splitType="Stretch">
+			<element kind="textField" uuid="4d51be79-0535-4ff0-b693-7a53166ec2f1" x="1" y="0" width="75" height="26" fontSize="8.0" bold="false" hTextAlign="Left">
+				<expression><![CDATA[$F{datetime}]]></expression>
+			</element>
+			<element kind="textField" uuid="3b4029f5-ab5b-4940-98e2-74a7a2130593" x="76" y="0" width="204" height="26" fontSize="8.0" bold="false" hTextAlign="Left">
+				<expression><![CDATA[$F{examination}]]></expression>
+			</element>
+			<element kind="textField" uuid="3c5ac131-d970-4cc8-a768-2fe60fd2eece" x="280" y="0" width="190" height="26" fontSize="8.0" bold="false" hTextAlign="Left">
+				<expression><![CDATA[$F{medication}]]></expression>
+			</element>
+			<element kind="component" uuid="9c81f8dd-9157-495e-8512-09546d9a01e9" x="470" y="0" width="81" height="26">
+				<component kind="barcode4j:QRCode">
+					<codeExpression><![CDATA[$F{signature}]]></codeExpression>
 				</component>
 			</element>
 		</band>

@@ -119,6 +119,8 @@ async fn handle_pdf(
     let patient_data = sqlx::query!(
         "select
         p.nm_pasien,
+        p.jk,
+        p.no_rkm_medis,
         ki.kd_kamar
         from reg_periksa rp
         inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
@@ -131,16 +133,38 @@ async fn handle_pdf(
 
     #[derive(Debug, Serialize)]
     struct ExaminationRow {
-        date: String,
-        name: String,
-        room: String,
+        datetime: String,
         examination: String,
         medication: String,
+        signature: String,
     }
 
-    let mut row_data: Vec<ExaminationRow> = Vec::new();
-    let name = patient_data.nm_pasien.unwrap_or("(Nama Pasien)".into());
-    let room = patient_data.kd_kamar;
+    #[derive(Debug, Serialize)]
+    struct ExaminationParam {
+        name: String,
+        gender: String,
+        mr_no: String,
+        room: String,
+        logo: String,
+        hospital_name: String,
+        hospital_address: String,
+        hospital_email: String,
+        hospital_phone: String,
+    }
+
+    let mut examination_rows: Vec<ExaminationRow> = Vec::new();
+
+    let examination_param = ExaminationParam {
+        name: patient_data.nm_pasien.unwrap_or("(Nama Pasien)".into()),
+        room: patient_data.kd_kamar,
+        gender: patient_data.jk.unwrap_or("L".into()),
+        mr_no: patient_data.no_rkm_medis,
+        logo: "iVBORw0KGgoAAAANSUhEUgAAAGAAAABmCAYAAAA0wZQlAAABQUlEQVR42u3dQQ4BQRBA0Z6OE3BPTsCCE3BPrsBKIiGTIdVTnfH+nkg91RYdlCL9c8MvD1pvj3eje+92OQzNAAy9DUY1/DZNndlg8LnbUA0/dxuq4eciVKPJrXr3525BNfxcBEdQb0eQkgAcPznHkA1wBAEQAAACAEAA/q9Vry/set6HP+dmd7IBAgBAAAAIAAABAABAAAAIAAABACAAADRroVeSLa4Re319UdebNsARBEAAAAgAAAEAIAAABACAAAAQAAACAEAAllvopXzk93B9T1gAAAgAAAEAIAAABACAAAAQAAACAEAAllC3P13c4/WhDQAgAAAEAIAALA1g7H/PFdvrrG2AIwhAcQzlHD8fNwDCfMN3BPX6GWAL5nn3j24AhPbDL6WUSUP2f/Pxg//qM8A2tBn+5A2wEbFDl/TsAQU0Uc2+Y+91AAAAAElFTkSuQmCC".into(),
+        hospital_name: "Klinik Sehat Barokah Hebat MBG Lanjut Terus".into(),
+        hospital_address: "Jl. Ngapain Kuliah, Yang Penting, Makan".into(),
+        hospital_email: "wowox@gombel.id".into(),
+        hospital_phone: "086969696969".into(),
+    };
 
     for d in data {
         let examination = formatdoc!(
@@ -169,18 +193,36 @@ async fn handle_pdf(
         .trim()
         .to_string();
 
-        row_data.push(ExaminationRow {
-            date: format!("{} {}", d.tgl_perawatan, d.jam_rawat).into(),
-            name: String::from(&name),
-            room: String::from(&room),
+        examination_rows.push(ExaminationRow {
+            datetime: format!("{} {}", d.tgl_perawatan, d.jam_rawat).into(),
             examination: examination,
             medication: medication,
+            signature: format!("Ditandatangani secara digital oleh {} pada {}", "", ""),
         });
     }
 
-    let body = json!(row_data);
+    info!("rendering pdf");
 
-    Ok(ApiResponse::ok(body, None, None))
+    let template =
+        fs::read_to_string("resources/reports/rptCatatanPemeriksaan.jrxml").unwrap_or_default();
+    let pdf = ferroreport::Renderer::new().render_json(
+        &template,
+        &json!(examination_rows),
+        &json!(examination_param),
+    );
+
+    info!("pdf: {:?}", pdf);
+
+    let headers = AppendHeaders([
+        (header::CONTENT_TYPE, "application/pdf"),
+        (
+            header::CONTENT_DISPOSITION,
+            "inline; filename=\"document.pdf\"",
+        ),
+    ]);
+    let pdf = pdf.unwrap_or_default();
+
+    Ok((StatusCode::OK, headers, pdf))
 }
 
 async fn get_pdf(State(state): State<AppState>, Base64Path(id): Base64Path) -> impl IntoResponse {
