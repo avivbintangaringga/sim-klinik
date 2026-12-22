@@ -9,6 +9,7 @@ use axum::{
 };
 use indoc::formatdoc;
 use serde::{Deserialize, Serialize};
+use sqlx::{Error, MySql, Pool};
 use time::{Date, Time, macros::format_description};
 use tracing::info;
 use typst::foundations::Dict;
@@ -99,6 +100,20 @@ struct Hospital {
     phone: String,
 }
 
+impl Hospital {
+    async fn get(db: &Pool<MySql>) -> Result<Hospital, Error> {
+        let query = sqlx::query!("select * from setting").fetch_one(db).await?;
+
+        Ok(Hospital {
+            name: query.nama_instansi,
+            logo: "logo.png".into(),
+            address: query.alamat_instansi.unwrap_or_default(),
+            email: query.email,
+            phone: query.kontak,
+        })
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 struct Patient {
@@ -129,6 +144,7 @@ struct Input {
     patient: Patient,
     meta: Meta,
     examinations: Vec<ExaminationRow>,
+    hospital: Hospital,
 }
 
 async fn handle_get(
@@ -137,7 +153,12 @@ async fn handle_get(
 ) -> Result<impl IntoResponse, AppError> {
     let data = sqlx::query_as!(
         Examination,
-        "select pr.*,d.nm_dokter from pemeriksaan_ranap pr inner join dokter d on pr.nip = d.kd_dokter where pr.no_rawat = ?",
+        "select
+        pr.*,
+        d.nm_dokter
+        from pemeriksaan_ranap pr
+        inner join dokter d on pr.nip = d.kd_dokter
+        where pr.no_rawat = ?",
         id
     )
     .fetch_all(&state.db)
@@ -153,11 +174,17 @@ async fn handle_pdf(
 ) -> Result<impl IntoResponse, AppError> {
     let data = sqlx::query_as!(
         Examination,
-        "select pr.*,d.nm_dokter from pemeriksaan_ranap pr inner join dokter d on pr.nip = d.kd_dokter where pr.no_rawat = ?",
+        "select pr.*,
+        d.nm_dokter
+        from pemeriksaan_ranap pr
+        inner join dokter d on pr.nip = d.kd_dokter
+        where pr.no_rawat = ?",
         id
     )
     .fetch_all(&state.db)
     .await?;
+
+    let hospital_data = Hospital::get(&state.db).await?;
 
     let patient_data = sqlx::query!(
         "select
@@ -238,6 +265,7 @@ async fn handle_pdf(
             room: patient_data.kd_kamar,
         },
         examinations: examination_rows,
+        hospital: hospital_data,
     };
     let input_value = serde_json::to_value(&input)?;
     let input_dict: Dict = serde_json::from_value(input_value)?;
@@ -254,7 +282,7 @@ async fn handle_pdf(
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static("applicatiion/pdf"),
+        HeaderValue::from_static("application/pdf"),
     );
 
     headers.insert(
