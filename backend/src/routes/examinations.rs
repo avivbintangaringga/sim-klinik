@@ -267,25 +267,8 @@ async fn handle_pdf(
         examinations: examination_rows,
         hospital: hospital_data,
     };
-    let input_value = serde_json::to_value(&input)?;
-    let input_dict: Dict = serde_json::from_value(input_value)?;
 
-    let start = Instant::now();
-    let compile_result = state
-        .typst
-        .compile_with_input("examination.typ", input_dict);
-
-    for warning in compile_result.warnings {
-        warn!(
-            "pdf compilation for id: {} has warning: {}",
-            id, warning.message
-        )
-    }
-
-    let doc: PagedDocument = compile_result.output?;
-    let pdf = typst_pdf::pdf(&doc, &Default::default())?;
-    let elapsed = start.elapsed();
-    trace!("pdf compile and generation finished in {elapsed:.2?}");
+    let pdf = state.typst.pdf("examination.typ", Some(&input));
 
     let mut headers = HeaderMap::new();
     headers.insert(
