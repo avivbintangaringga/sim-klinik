@@ -26,8 +26,10 @@ pub fn register_routes() -> Router<AppState> {
 #[derive(Debug, Serialize, FromRow)]
 struct InpatientList {
     no_rawat: String,
+    no_rawat_encoded: String,
     no_rkm_medis: String,
     nm_pasien: Option<String>,
+    nm_dokter: Option<String>,
     kd_kamar: String,
     tgl_masuk: Date,
     jam_masuk: Time,
@@ -138,10 +140,19 @@ async fn get_all(
         ki.jam_masuk,
         ki.tgl_keluar,
         ki.jam_keluar,
-        ki.stts_pulang
+        ki.stts_pulang,
+        d.nm_dokter,
+        REPLACE(
+            REPLACE(
+                TRIM(TRAILING '=' FROM TO_BASE64(rp.no_rawat)),
+                '+', '-'
+            ),
+            '/', '_'
+        ) AS no_rawat_encoded
         from reg_periksa rp
         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
         inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
+        inner join dokter d on d.kd_dokter = rp.kd_dokter
         where rp.status_lanjut = 'Ranap' ",
     );
 
