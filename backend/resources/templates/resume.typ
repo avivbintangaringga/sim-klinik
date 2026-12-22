@@ -55,7 +55,7 @@
     dilanjutkan: "data dilanjutkan",
     ket-dilanjutkan: "data ket dilanjutkan",
     cara-keluar: "data cara keluar",
-    ket-cara-keluar: "data ket cara keluar",
+    ket-keluar: "data ket cara keluar",
     obat-pulang: "data obat pulang",
     kontrol: "data tanggal kontrol"
   ),
@@ -80,7 +80,7 @@
   ]
 }
 
-#let indented(name, content) = [   
+#let indented(name, content) = [
   #name :\
   #h(10pt)
   #box(content)\
@@ -145,58 +145,58 @@
 ]
 
 #diagnosa(
-  "Diagnosa Utama", 
-  data.resume.diagnosa-utama, 
+  "Diagnosa Utama",
+  data.resume.diagnosa-utama,
   icd: data.resume.kd-diagnosa-utama
 )
 #diagnosa(
-  "Diagnosa Sekunder", 
-  "1. " + data.resume.diagnosa-sekunder, 
+  "Diagnosa Sekunder",
+  "1. " + data.resume.diagnosa-sekunder,
   icd: data.resume.kd-diagnosa-sekunder
 )
 #diagnosa(
-  "", 
-  "2. " + data.resume.diagnosa-sekunder2, 
-  leading: "", 
-  separator: "", 
+  "",
+  "2. " + data.resume.diagnosa-sekunder2,
+  leading: "",
+  separator: "",
   icd: data.resume.kd-diagnosa-sekunder2
 )
 #diagnosa(
-  "", 
-  "3. " + data.resume.diagnosa-sekunder3, 
-  leading: "", 
+  "",
+  "3. " + data.resume.diagnosa-sekunder3,
+  leading: "",
   separator: "",
   icd: data.resume.kd-diagnosa-sekunder3
 )
 #diagnosa(
-  "", 
-  "4. " + data.resume.diagnosa-sekunder4, 
-  leading: "", 
+  "",
+  "4. " + data.resume.diagnosa-sekunder4,
+  leading: "",
   separator: "",
   icd: data.resume.kd-diagnosa-sekunder4
 )
 #diagnosa(
-  "Prosedur / Tindakan Utama", 
-  data.resume.prosedur-utama, 
+  "Prosedur / Tindakan Utama",
+  data.resume.prosedur-utama,
   icd: data.resume.kd-prosedur-utama
 )
 #diagnosa(
-  "Prosedur / Tindakan Sekunder", 
-  "1. " + data.resume.prosedur-sekunder, 
+  "Prosedur / Tindakan Sekunder",
+  "1. " + data.resume.prosedur-sekunder,
   icd: data.resume.kd-prosedur-sekunder
 )
 #diagnosa(
-  "", 
-  "2. " + data.resume.prosedur-sekunder2, 
-  leading: "", 
-  separator: "", 
+  "",
+  "2. " + data.resume.prosedur-sekunder2,
+  leading: "",
+  separator: "",
   icd: data.resume.kd-prosedur-sekunder2
 )
 #diagnosa(
-  "", 
-  "3. " + data.resume.prosedur-sekunder3, 
-  leading: "", 
-  separator: "", 
+  "",
+  "3. " + data.resume.prosedur-sekunder3,
+  leading: "",
+  separator: "",
   icd: data.resume.kd-prosedur-sekunder3
 )
 
@@ -220,7 +220,7 @@
 ][
   #name-value(
     "Cara Keluar",
-    data.resume.cara-keluar + if data.resume.ket-cara-keluar != "" { ", " + data.resume.ket-cara-keluar },
+    data.resume.cara-keluar + if data.resume.ket-keluar != "" { ", " + data.resume.ket-keluar },
     name-width: 30%
 )
   #name-value("Tanggal Kontrol", data.resume.kontrol, name-width: 30%)
@@ -234,7 +234,7 @@
       #tiaoma.qrcode(
         "Ditandatangani secara digital oleh " + data.meta.doctor + " pada " + data.meta.out-date,
         height: 2cm,
-        
+
       )\
       #data.meta.doctor
     ]

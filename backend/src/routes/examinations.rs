@@ -12,7 +12,7 @@ use time::{Date, Time, macros::format_description};
 
 use crate::{
     extractor::Base64Path,
-    models::{ApiResponse, AppError},
+    models::{ApiResponse, AppError, Hospital},
     state::AppState,
 };
 
@@ -84,29 +84,6 @@ struct Examination {
     evaluasi: String,
     nip: String,
     nm_dokter: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct Hospital {
-    name: String,
-    logo: String,
-    address: String,
-    email: String,
-    phone: String,
-}
-
-impl Hospital {
-    async fn get(db: &Pool<MySql>) -> Result<Hospital, Error> {
-        let query = sqlx::query!("select * from setting").fetch_one(db).await?;
-
-        Ok(Hospital {
-            name: query.nama_instansi,
-            logo: "logo.png".into(),
-            address: query.alamat_instansi.unwrap_or_default(),
-            email: query.email,
-            phone: query.kontak,
-        })
-    }
 }
 
 #[derive(Debug, Serialize)]

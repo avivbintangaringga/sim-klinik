@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use sqlx::{Error, MySql, Pool};
 use tracing::error;
 use typst::{diag::SourceDiagnostic, ecow::EcoVec};
 use typst_as_lib::TypstAsLibError;
@@ -124,5 +125,28 @@ impl From<EcoVec<SourceDiagnostic>> for AppError {
             .collect::<Vec<String>>()
             .join(", ");
         Self::Internal(format!("pdf generation error: {message}").into())
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hospital {
+    pub name: String,
+    pub logo: String,
+    pub address: String,
+    pub email: String,
+    pub phone: String,
+}
+
+impl Hospital {
+    pub async fn get(db: &Pool<MySql>) -> Result<Hospital, Error> {
+        let query = sqlx::query!("select * from setting").fetch_one(db).await?;
+
+        Ok(Hospital {
+            name: query.nama_instansi,
+            logo: "logo.png".into(),
+            address: query.alamat_instansi.unwrap_or_default(),
+            email: query.email,
+            phone: query.kontak,
+        })
     }
 }
