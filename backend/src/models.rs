@@ -5,6 +5,8 @@ use axum::{
 };
 use serde::Serialize;
 use tracing::error;
+use typst::{diag::SourceDiagnostic, ecow::EcoVec};
+use typst_as_lib::TypstAsLibError;
 
 #[derive(Debug, Serialize)]
 pub struct Metadata {
@@ -98,12 +100,29 @@ impl From<sqlx::Error> for AppError {
 
 impl From<serde_json::Error> for AppError {
     fn from(value: serde_json::Error) -> Self {
-        Self::Internal("parsing error".into())
+        Self::Internal(format!("parsing error: {value}").into())
     }
 }
 
 impl From<header::InvalidHeaderValue> for AppError {
     fn from(value: header::InvalidHeaderValue) -> Self {
-        Self::Internal("invalid header value".into())
+        Self::Internal(format!("invalid header value: {value}").into())
+    }
+}
+
+impl From<TypstAsLibError> for AppError {
+    fn from(value: TypstAsLibError) -> Self {
+        Self::Internal(format!("typst generation error: {value}").into())
+    }
+}
+
+impl From<EcoVec<SourceDiagnostic>> for AppError {
+    fn from(value: EcoVec<SourceDiagnostic>) -> Self {
+        let message = value
+            .iter()
+            .map(|sd| sd.message.to_string())
+            .collect::<Vec<String>>()
+            .join(", ");
+        Self::Internal(format!("pdf generation error: {message}").into())
     }
 }

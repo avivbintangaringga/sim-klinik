@@ -11,7 +11,7 @@ use indoc::formatdoc;
 use serde::{Deserialize, Serialize};
 use sqlx::{Error, MySql, Pool};
 use time::{Date, Time, macros::format_description};
-use tracing::info;
+use tracing::{info, trace, warn};
 use typst::foundations::Dict;
 use typst_layout::PagedDocument;
 
@@ -274,10 +274,18 @@ async fn handle_pdf(
     let compile_result = state
         .typst
         .compile_with_input("examination.typ", input_dict);
-    let doc: PagedDocument = compile_result.output.expect("compile error"); // TODO: Handle expect
-    let pdf = typst_pdf::pdf(&doc, &Default::default()).expect("could not generate pdf");
+
+    for warning in compile_result.warnings {
+        warn!(
+            "pdf compilation for id: {} has warning: {}",
+            id, warning.message
+        )
+    }
+
+    let doc: PagedDocument = compile_result.output?;
+    let pdf = typst_pdf::pdf(&doc, &Default::default())?;
     let elapsed = start.elapsed();
-    info!("pdf compile and generation finished in {elapsed:.2?}");
+    trace!("pdf compile and generation finished in {elapsed:.2?}");
 
     let mut headers = HeaderMap::new();
     headers.insert(
