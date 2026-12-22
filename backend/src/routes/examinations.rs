@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use axum::{
     Router,
     extract::State,
@@ -11,9 +9,6 @@ use indoc::formatdoc;
 use serde::{Deserialize, Serialize};
 use sqlx::{Error, MySql, Pool};
 use time::{Date, Time, macros::format_description};
-use tracing::{info, trace, warn};
-use typst::foundations::Dict;
-use typst_layout::PagedDocument;
 
 use crate::{
     extractor::Base64Path,

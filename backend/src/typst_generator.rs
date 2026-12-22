@@ -1,13 +1,9 @@
-use std::{
-    fmt::{Debug, Display},
-    sync::Arc,
-    time::Instant,
-};
+use std::{fmt::Display, time::Instant};
 
 use serde::Serialize;
-use tracing::{info, trace, warn};
-use typst::{diag::Warned, foundations::Dict, syntax::ast::Str};
-use typst_as_lib::{TypstAsLibError, TypstEngine, conversions::IntoFileId};
+use tracing::{info, warn};
+use typst::foundations::Dict;
+use typst_as_lib::{TypstEngine, conversions::IntoFileId};
 use typst_layout::PagedDocument;
 
 use crate::models::AppError;
