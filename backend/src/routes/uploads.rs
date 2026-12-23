@@ -1,10 +1,10 @@
-use std::path::Path;
+use std::path;
 
 use anyhow::bail;
 use axum::{
     Router,
     body::Bytes,
-    extract::{Query, State},
+    extract::{Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::IntoResponse,
     routing::get,
@@ -34,7 +34,7 @@ pub async fn create_upload(pool: &Pool<Sqlite>, ext: String, data: Bytes) -> any
     }
 
     tokio::fs::create_dir_all("uploads").await?;
-    let file_path = Path::new("uploads").join(&file_name);
+    let file_path = path::Path::new("uploads").join(&file_name);
     tokio::fs::write(&file_path, data).await?;
 
     Ok(uuid)
@@ -47,7 +47,7 @@ pub async fn delete_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<()>
             .fetch_one(pool)
             .await?;
 
-    let file_path = Path::new("uploads").join(&data.name);
+    let file_path = path::Path::new("uploads").join(&data.name);
     // TODO: fix file not removed on request cancelation
     tokio::spawn(async move {
         let _ = tokio::fs::remove_file(&file_path).await;
@@ -57,7 +57,8 @@ pub async fn delete_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<()>
 }
 
 pub async fn read_file(name: &str) -> anyhow::Result<Bytes> {
-    let bytes = tokio::fs::read(name).await?;
+    let file_path = path::Path::new("uploads").join(name);
+    let bytes = tokio::fs::read(file_path).await?;
     Ok(Bytes::from(bytes))
 }
 
@@ -69,7 +70,7 @@ pub struct Upload {
 
 async fn handle_get(
     State(state): State<AppState>,
-    Query(id): Query<String>,
+    Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let uuid = Uuid::try_from(id).map_err(|_| AppError::NotFound)?;
 
