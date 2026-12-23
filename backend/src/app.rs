@@ -10,7 +10,8 @@ use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 
 pub async fn app() -> Result<()> {
     let config = Configuration::from_env()?;
-    let pool = database::connect(&config.db_url).await?;
+    let pool_khanza = database::connect(&config.db_url).await?;
+    let pool_app = database::connect_sqlite("./db/app-db.sqlite").await?;
     let typst_engine = TypstEngine::builder()
         .with_file_system_resolver("./resources/templates")
         .with_file_system_resolver("./resources/images")
@@ -24,7 +25,8 @@ pub async fn app() -> Result<()> {
         .build();
 
     let state = AppState {
-        db: pool.clone(),
+        db: pool_khanza.clone(),
+        db_app: pool_app.clone(),
         typst: Arc::new(TypstGenerator::new(typst_engine)),
     };
     let app = setup_routes().with_state(state);
@@ -34,7 +36,8 @@ pub async fn app() -> Result<()> {
     axum::serve(listener, app)
         .with_graceful_shutdown(on_shutdown_signal())
         .await?;
-    pool.close().await;
+    pool_khanza.close().await;
+    pool_app.close().await;
     Ok(())
 }
 
