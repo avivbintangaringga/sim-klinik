@@ -8,6 +8,7 @@ pub mod errors;
 pub mod examinations;
 pub mod inpatients;
 pub mod resume;
+pub mod uploads;
 pub mod users;
 
 pub fn setup_routes() -> Router<AppState> {
@@ -17,6 +18,7 @@ pub fn setup_routes() -> Router<AppState> {
         .nest("/examinations", examinations::register_routes())
         .nest("/inpatients", inpatients::register_routes())
         .nest("/resume", resume::register_routes())
+        .nest("/uploads", uploads::register_routes())
         .nest("/users", users::register_routes());
 
     Router::new().nest("/api", api_routes)

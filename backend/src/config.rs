@@ -2,9 +2,11 @@ use anyhow::{Result, bail};
 use dotenvy::{dotenv, var};
 use tracing::error;
 
+#[derive(Debug, Clone)]
 pub struct Configuration {
     pub db_url: String,
     pub port: u16,
+    pub max_upload_size: usize,
 }
 
 impl Configuration {
@@ -28,6 +30,7 @@ impl Configuration {
         let config = Self {
             db_url: get("DATABASE_URL"),
             port: get("PORT").parse().unwrap_or_default(),
+            max_upload_size: get("MAX_UPLOAD_SIZE").parse().unwrap_or(10_485_760),
         };
 
         if missing_env.len() > 0 {

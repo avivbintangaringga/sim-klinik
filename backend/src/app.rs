@@ -25,6 +25,7 @@ pub async fn app() -> Result<()> {
         .build();
 
     let state = AppState {
+        config: config.clone(),
         db: pool_khanza.clone(),
         db_app: pool_app.clone(),
         typst: Arc::new(TypstGenerator::new(typst_engine)),

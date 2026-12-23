@@ -7,7 +7,6 @@ use axum::{
 };
 use indoc::formatdoc;
 use serde::{Deserialize, Serialize};
-use sqlx::{Error, MySql, Pool};
 use time::{Date, Time, macros::format_description};
 
 use crate::{

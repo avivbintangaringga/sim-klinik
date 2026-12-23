@@ -5,3 +5,4 @@ target/
 rustc-ice-*.txt
 **/mutants.out*/
 /db
+/uploads
