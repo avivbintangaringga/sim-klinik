@@ -12,7 +12,7 @@ dotenvy = "0.15.7"
 indoc = "2.0.9"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-sqlx = { version = "0.9.1", features = [ "runtime-tokio", "sqlite", "mysql", "time" ] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite", "mysql", "time", "uuid"] }
 time = { version = "0.3.55", features = ["serde-human-readable"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
@@ -22,4 +22,5 @@ typst-as-lib = { version = "0.18.0", features = ["packages", "ureq", "typst-kit-
 typst-kit = "0.15.1"
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
+uuid = { version = "1.30.0", features = ["v7", "serde"] }
 validator = { version = "0.20.0", features = ["derive"] }

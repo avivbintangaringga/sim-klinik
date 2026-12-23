@@ -51,7 +51,7 @@ impl<T: Serialize> IntoResponse for ApiResponse<T> {
 #[derive(Debug)]
 pub enum AppError {
     Database(sqlx::Error),
-    NotFound(String),
+    NotFound,
     BadRequest(String),
     Internal(String),
 }
@@ -76,7 +76,10 @@ impl IntoResponse for AppError {
                     )
                 }
             }
-            Self::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
+            Self::NotFound => (
+                StatusCode::NOT_FOUND,
+                "the requested item doesn't exists".into(),
+            ),
             Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             Self::Internal(msg) => {
                 error!(error = %msg, "internal error");
