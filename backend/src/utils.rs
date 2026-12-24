@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use tracing::{error, info};
 
 pub struct TempFileGuard {
@@ -34,4 +35,8 @@ impl Drop for TempFileGuard {
             });
         }
     }
+}
+
+pub fn b64_encode(input: impl AsRef<[u8]>) -> String {
+    URL_SAFE_NO_PAD.encode(input)
 }

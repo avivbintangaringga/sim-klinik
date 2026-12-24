@@ -14,7 +14,7 @@ use crate::{
     models::{ApiResponse, AppError},
     routes::uploads::{self},
     state::AppState,
-    utils::TempFileGuard,
+    utils::{self, TempFileGuard},
 };
 
 pub fn register_routes() -> Router<AppState> {
@@ -103,13 +103,39 @@ async fn handle_get(
 
     tx.commit().await?;
 
+    let no_rawat_b64 = utils::b64_encode(&id);
+
+    let resume_url = sqlx::query_scalar!(
+        "select exists(select 1 from resume_pasien_ranap where no_rawat = ?) as \"exists: bool\"",
+        &id
+    )
+    .fetch_one(&state.db)
+    .await?
+    .then_some(format!(
+        "{}/api/resume/{}/pdf",
+        &base_url.as_url(),
+        &no_rawat_b64
+    ));
+
+    let examinations_url = sqlx::query_scalar!(
+        "select exists(select 1 from pemeriksaan_ranap where no_rawat = ?) as \"exists: bool\"",
+        &id
+    )
+    .fetch_one(&state.db)
+    .await?
+    .then_some(format!(
+        "{}/api/examinations/{}/pdf",
+        &base_url.as_url(),
+        &no_rawat_b64
+    ));
+
     let response = Response {
         fkpp: format_upload_url(&base_url, &claim.fkpp),
         surat_pernyataan: format_upload_url(&base_url, &claim.surat_pernyataan),
         bukti_pelayanan: format_upload_url(&base_url, &claim.bukti_pelayanan),
         surat_perintah_ranap: None, // TODO: create
-        resume_medis: None,         // TODO: detect from db
-        catatan_pemeriksaan: None,  // TODO: detect from db
+        resume_medis: resume_url,
+        catatan_pemeriksaan: examinations_url,
         hasil_lab: hasil_lab
             .into_iter()
             .filter_map(|v| format_upload_url(&base_url, &Some(v)))
@@ -202,14 +228,16 @@ async fn handle_upload(
         ));
     }
 
+    let db = state.db.clone();
     let db_app = state.db_app.clone();
-    let claim_id = id.clone();
+    let no_rawat = id.clone();
+    let no_rawat_b64 = utils::b64_encode(&no_rawat);
 
     let response = tokio::spawn(async move {
         let mut guard = TempFileGuard::new();
         let mut tx = db_app.begin().await?;
 
-        let claim = select_or_create_claim(&mut tx, &claim_id)
+        let claim = select_or_create_claim(&mut tx, &no_rawat)
             .await
             .map_err(|e| AppError::Internal(format!("cannot find nor create claim: {e}")))?;
 
@@ -285,7 +313,7 @@ async fn handle_upload(
         }
 
         let updated_claim = if has_updates {
-            qb.push(" where no_rawat = ").push_bind(&claim_id);
+            qb.push(" where no_rawat = ").push_bind(&no_rawat);
             qb.push(" returning *");
             qb.build_query_as::<Claim>().fetch_one(&mut *tx).await?
         } else {
@@ -295,7 +323,7 @@ async fn handle_upload(
         let lab_results = sqlx::query_scalar::<Sqlite, Uuid>(
             "select upload_id from lab_results where no_rawat = ?",
         )
-        .bind(&claim_id)
+        .bind(&no_rawat)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -308,13 +336,29 @@ async fn handle_upload(
             }
         }
 
+        let resume_url = sqlx::query_scalar!(
+            "select exists(select 1 from resume_pasien_ranap where no_rawat = ?) as \"exists: bool\"",
+            &no_rawat
+        )
+        .fetch_one(&db)
+        .await?
+        .then_some(format!("{}/api/resume/{}/pdf", &base_url.as_url(), &no_rawat_b64));
+
+        let examinations_url = sqlx::query_scalar!(
+            "select exists(select 1 from pemeriksaan_ranap where no_rawat = ?) as \"exists: bool\"",
+            &no_rawat
+        )
+        .fetch_one(&db)
+        .await?
+        .then_some(format!("{}/api/examinations/{}/pdf", &base_url.as_url(), &no_rawat_b64));
+
         let response = Response {
             fkpp: format_upload_url(&base_url, &updated_claim.fkpp),
             surat_pernyataan: format_upload_url(&base_url, &updated_claim.surat_pernyataan),
             bukti_pelayanan: format_upload_url(&base_url, &updated_claim.bukti_pelayanan),
             surat_perintah_ranap: None, // TODO: create
-            resume_medis: None,         // TODO: detect from db
-            catatan_pemeriksaan: None,  // TODO: detect from db
+            resume_medis: resume_url,
+            catatan_pemeriksaan: examinations_url,
             hasil_lab: lab_results
                 .into_iter()
                 .filter_map(|v| format_upload_url(&base_url, &Some(v)))
