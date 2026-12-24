@@ -7,8 +7,7 @@ use axum::{
 };
 use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite, Transaction, prelude::FromRow, types::Uuid};
-use tokio::task::JoinHandle;
-use tracing::info;
+use tracing::warn;
 
 use crate::{
     extractor::Base64Path,
@@ -31,13 +30,6 @@ struct Claim {
     fkpp: Option<Uuid>,
     surat_pernyataan: Option<Uuid>,
     bukti_pelayanan: Option<Uuid>,
-}
-
-#[derive(Debug, Serialize, FromRow)]
-struct LabResult {
-    id: i64,
-    no_rawat: String,
-    upload_id: Uuid,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,7 +200,7 @@ async fn handle_upload(
     let db_app = state.db_app.clone();
     let claim_id = id.clone();
 
-    let updated_claim = tokio::spawn(async move {
+    let response = tokio::spawn(async move {
         let mut guard = TempFileGuard::new();
         let mut tx = db_app.begin().await?;
 
@@ -265,15 +257,14 @@ async fn handle_upload(
         }
 
         if !hasil_lab.is_empty() {
-            let old_labs =
-                sqlx::query_as::<Sqlite, LabResult>("select * from lab_results where no_rawat = ?")
-                    .bind(&id)
-                    .fetch_all(&mut *tx)
-                    .await?;
+            let old_ids = sqlx::query_scalar::<Sqlite, Uuid>(
+                "delete from lab_results where no_rawat = ? returning upload_id",
+            )
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
 
-            for result in old_labs {
-                delete_upload_ids.push(result.upload_id);
-            }
+            delete_upload_ids.extend(old_ids);
 
             for data in hasil_lab {
                 let uuid = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
@@ -296,17 +287,36 @@ async fn handle_upload(
             claim
         };
 
+        let lab_results = sqlx::query_scalar::<Sqlite, Uuid>(
+            "select upload_id from lab_results where no_rawat = ?",
+        )
+        .bind(&claim_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
         tx.commit().await?;
         guard.disarm();
 
         for upload_id in delete_upload_ids {
-            let _ = uploads::delete_upload(&db_app, &upload_id).await;
+            if let Err(e) = uploads::delete_upload(&db_app, &upload_id).await {
+                warn!("failed to delete upload {upload_id}: {e:#}");
+            }
         }
 
-        Ok::<Claim, AppError>(updated_claim)
+        let response = Response {
+            claim: updated_claim,
+            hasil_lab: lab_results,
+            status: Status {
+                finished: false,
+                completed: 1,
+                required: 1,
+            },
+        };
+
+        Ok::<Response, AppError>(response)
     })
     .await
     .map_err(|e| AppError::Internal(format!("upload task panicked: {e}")))??;
 
-    Ok(ApiResponse::ok(updated_claim, None, None))
+    Ok(ApiResponse::ok(response, None, None))
 }
