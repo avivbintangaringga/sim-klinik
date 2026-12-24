@@ -1,4 +1,4 @@
-use std::path;
+use std::{io::ErrorKind, path};
 
 use anyhow::bail;
 use axum::{
@@ -10,32 +10,39 @@ use axum::{
     routing::get,
 };
 use serde::Serialize;
-use sqlx::{Pool, Sqlite, prelude::FromRow};
+use sqlx::{Pool, Sqlite, Transaction, prelude::FromRow};
 use uuid::Uuid;
 
-use crate::{models::AppError, routes::uploads, state::AppState};
+use crate::{models::AppError, routes::uploads, state::AppState, utils::TempFileGuard};
 
 pub fn register_routes() -> Router<AppState> {
     Router::new().route("/{id}", get(handle_get))
 }
 
-pub async fn create_upload(pool: &Pool<Sqlite>, ext: String, data: Bytes) -> anyhow::Result<Uuid> {
+pub async fn create_upload(
+    tx: &mut Transaction<'_, Sqlite>,
+    guard: &mut TempFileGuard,
+    ext: String,
+    data: Bytes,
+) -> anyhow::Result<Uuid> {
+    tokio::fs::create_dir_all("uploads").await?;
+
     let uuid = Uuid::now_v7();
     let file_name = format!("{uuid}.{ext}").to_owned();
+    let file_path = path::Path::new("uploads").join(&file_name);
+
+    guard.push(file_path.clone());
+    tokio::fs::write(&file_path, data).await?;
 
     let result = sqlx::query("insert into uploads (id, name) values (?, ?)")
         .bind(&uuid)
         .bind(&file_name)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
 
     if result.rows_affected() < 1 {
         bail!("cannot create a row on uploads table");
     }
-
-    tokio::fs::create_dir_all("uploads").await?;
-    let file_path = path::Path::new("uploads").join(&file_name);
-    tokio::fs::write(&file_path, data).await?;
 
     Ok(uuid)
 }
@@ -48,10 +55,11 @@ pub async fn delete_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<()>
             .await?;
 
     let file_path = path::Path::new("uploads").join(&data.name);
-    // TODO: fix file not removed on request cancelation
-    tokio::spawn(async move {
-        let _ = tokio::fs::remove_file(&file_path).await;
-    });
+    if let Err(e) = tokio::fs::remove_file(&file_path).await {
+        if e.kind() != ErrorKind::NotFound {
+            return Err(e.into());
+        }
+    }
 
     Ok(())
 }

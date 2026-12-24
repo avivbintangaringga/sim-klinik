@@ -9,6 +9,7 @@ mod report;
 mod routes;
 mod state;
 mod typst_generator;
+mod utils;
 
 #[tokio::main]
 async fn main() {
