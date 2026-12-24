@@ -55,7 +55,7 @@ pub struct BaseUrl {
 }
 
 impl BaseUrl {
-    pub fn as_url(self) -> String {
+    pub fn as_url(&self) -> String {
         format!("{}://{}", self.scheme, self.host)
     }
 }

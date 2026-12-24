@@ -10,7 +10,7 @@ use sqlx::{QueryBuilder, Sqlite, Transaction, prelude::FromRow, types::Uuid};
 use tracing::warn;
 
 use crate::{
-    extractor::Base64Path,
+    extractor::{Base64Path, BaseUrl},
     models::{ApiResponse, AppError},
     routes::uploads::{self},
     state::AppState,
@@ -33,18 +33,14 @@ struct Claim {
 }
 
 #[derive(Debug, Serialize)]
-struct Status {
-    finished: bool,
-    completed: i8,
-    required: i8,
-}
-
-#[derive(Debug, Serialize)]
 struct Response {
-    #[serde(flatten)]
-    claim: Claim,
-    hasil_lab: Vec<Uuid>,
-    status: Status,
+    fkpp: Option<String>,
+    surat_pernyataan: Option<String>,
+    bukti_pelayanan: Option<String>,
+    surat_perintah_ranap: Option<String>,
+    resume_medis: Option<String>,
+    catatan_pemeriksaan: Option<String>,
+    hasil_lab: Vec<String>,
 }
 
 async fn select_or_create_claim(
@@ -72,8 +68,13 @@ async fn select_or_create_claim(
     };
 }
 
+fn format_upload_url(base_url: &BaseUrl, uuid: &Option<Uuid>) -> Option<String> {
+    uuid.map(|v| format!("{}/api/uploads/{}", base_url.as_url(), v))
+}
+
 async fn handle_get(
     State(state): State<AppState>,
+    base_url: BaseUrl,
     Base64Path(id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
     let no_rawat_exists = sqlx::query_scalar!(
@@ -103,13 +104,16 @@ async fn handle_get(
     tx.commit().await?;
 
     let response = Response {
-        claim,
-        hasil_lab,
-        status: Status {
-            finished: false,
-            completed: 5,
-            required: 7,
-        },
+        fkpp: format_upload_url(&base_url, &claim.fkpp),
+        surat_pernyataan: format_upload_url(&base_url, &claim.surat_pernyataan),
+        bukti_pelayanan: format_upload_url(&base_url, &claim.bukti_pelayanan),
+        surat_perintah_ranap: None, // TODO: create
+        resume_medis: None,         // TODO: detect from db
+        catatan_pemeriksaan: None,  // TODO: detect from db
+        hasil_lab: hasil_lab
+            .into_iter()
+            .filter_map(|v| format_upload_url(&base_url, &Some(v)))
+            .collect::<Vec<_>>(),
     };
 
     let json = serde_json::json!(response);
@@ -118,6 +122,7 @@ async fn handle_get(
 
 async fn handle_upload(
     State(state): State<AppState>,
+    base_url: BaseUrl,
     Base64Path(id): Base64Path,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
@@ -304,13 +309,16 @@ async fn handle_upload(
         }
 
         let response = Response {
-            claim: updated_claim,
-            hasil_lab: lab_results,
-            status: Status {
-                finished: false,
-                completed: 1,
-                required: 1,
-            },
+            fkpp: format_upload_url(&base_url, &updated_claim.fkpp),
+            surat_pernyataan: format_upload_url(&base_url, &updated_claim.surat_pernyataan),
+            bukti_pelayanan: format_upload_url(&base_url, &updated_claim.bukti_pelayanan),
+            surat_perintah_ranap: None, // TODO: create
+            resume_medis: None,         // TODO: detect from db
+            catatan_pemeriksaan: None,  // TODO: detect from db
+            hasil_lab: lab_results
+                .into_iter()
+                .filter_map(|v| format_upload_url(&base_url, &Some(v)))
+                .collect::<Vec<_>>(),
         };
 
         Ok::<Response, AppError>(response)
