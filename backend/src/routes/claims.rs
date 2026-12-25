@@ -133,7 +133,11 @@ async fn handle_get(
         fkpp: format_upload_url(&base_url, &claim.fkpp),
         surat_pernyataan: format_upload_url(&base_url, &claim.surat_pernyataan),
         bukti_pelayanan: format_upload_url(&base_url, &claim.bukti_pelayanan),
-        surat_perintah_ranap: None, // TODO: create
+        surat_perintah_ranap: Some(format!(
+            "{}/api/warrants/{}/pdf",
+            &base_url.as_url(),
+            &no_rawat_b64
+        )),
         resume_medis: resume_url,
         catatan_pemeriksaan: examinations_url,
         hasil_lab: hasil_lab
@@ -356,7 +360,7 @@ async fn handle_upload(
             fkpp: format_upload_url(&base_url, &updated_claim.fkpp),
             surat_pernyataan: format_upload_url(&base_url, &updated_claim.surat_pernyataan),
             bukti_pelayanan: format_upload_url(&base_url, &updated_claim.bukti_pelayanan),
-            surat_perintah_ranap: None, // TODO: create
+            surat_perintah_ranap: Some(format!("{}/api/warrants/{}/pdf", &base_url.as_url(), &no_rawat_b64)),
             resume_medis: resume_url,
             catatan_pemeriksaan: examinations_url,
             hasil_lab: lab_results
