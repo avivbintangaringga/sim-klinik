@@ -212,7 +212,7 @@ async fn handle_pdf(
         resume,
         meta,
     };
-    let pdf = state.typst.pdf("resume.typ", Some(input));
+    let pdf = state.typst.pdf("resume.typ", Some(&input));
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -224,7 +224,7 @@ async fn handle_pdf(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&format!(
             "inline; filename=\"Resume Pasien - {}.pdf\"",
-            "test nama" //TODO: change
+            &input.patient.name
         ))?,
     );
 

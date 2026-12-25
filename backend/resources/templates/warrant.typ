@@ -13,12 +13,12 @@
   hospital: (
     name: "Klinik Pratama Rawat Inap Mitra 2",
     logo: "logo.png",
+    region: "Gunungkidul",
     address: "Jl. Karangmojo - Ponjong KM 1, Karangmojo, Gunungkidul, Yogyakarta",
     email: "klinikmitra2@gmail.com",
     phone: "081233455677"
   ),
   meta: (
-    region: "Gunungkidul",
     doctor: "dr. Strange",
     in-date: "19 Januari 2026",
     diagnose: "nausea and vomiting",
@@ -56,7 +56,7 @@ Demikian surat ini dibuat untuk dapat dipergunakan sebagaimana mestinya.
 #align(end)[
   #box(width: 30%)[
     #align(center)[
-      #data.meta.region, #data.meta.in-date\
+      #data.hospital.region, #data.meta.in-date\
       Dokter yang memeriksa,\
       #tiaoma.qrcode(
         "Ditandatangani secara digital oleh " + data.meta.doctor + " pada " + data.meta.in-date,

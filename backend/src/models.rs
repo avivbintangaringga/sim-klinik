@@ -138,6 +138,7 @@ pub struct Hospital {
     pub address: String,
     pub email: String,
     pub phone: String,
+    pub region: String,
 }
 
 impl Hospital {
@@ -150,6 +151,7 @@ impl Hospital {
             address: query.alamat_instansi.unwrap_or_default(),
             email: query.email,
             phone: query.kontak,
+            region: query.kabupaten.unwrap_or("Gunungkidul".into()),
         })
     }
 }

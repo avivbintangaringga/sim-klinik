@@ -5,7 +5,6 @@ mod config;
 mod database;
 mod extractor;
 mod models;
-mod report;
 mod routes;
 mod state;
 mod typst_generator;
