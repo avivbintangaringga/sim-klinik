@@ -6,12 +6,12 @@ use axum::{
     routing::get,
 };
 use serde::Serialize;
-use time::macros::format_description;
 
 use crate::{
     extractor::Base64Path,
     models::{AppError, Hospital},
     state::AppState,
+    utils,
 };
 
 pub fn register_routes() -> Router<AppState> {
@@ -92,20 +92,14 @@ async fn handle_pdf(
                 _ => "-".into(),
             },
             date_of_birth: match data.tgl_lahir {
-                Some(date) => {
-                    let format = format_description!("[day]/[month]/[year]");
-                    date.format(&format).unwrap_or("-".into())
-                }
+                Some(date) => utils::date_to_str_id(&date),
                 None => "-".into(),
             },
             address: data.alamat.unwrap_or("-".into()),
         },
         meta: Meta {
             doctor: data.nm_dokter.unwrap_or("Dokter".into()),
-            in_date: {
-                let format = format_description!("[day]/[month]/[year]");
-                data.tgl_masuk.format(&format).unwrap_or("-".into())
-            },
+            in_date: utils::date_to_str_id(&data.tgl_masuk),
             diagnose: data.diagnosa_awal.unwrap_or("-".into()),
         },
     };

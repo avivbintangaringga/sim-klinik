@@ -13,6 +13,7 @@ use crate::{
     extractor::Base64Path,
     models::{ApiResponse, AppError, Hospital},
     state::AppState,
+    utils,
 };
 
 pub fn register_routes() -> Router<AppState> {
@@ -206,7 +207,11 @@ async fn handle_pdf(
         .to_string();
 
         examination_rows.push(ExaminationRow {
-            datetime: format!("{} {}", d.tgl_perawatan, d.jam_rawat).into(),
+            datetime: format!("{} {}", utils::date_to_str_id(&d.tgl_perawatan), {
+                let format = format_description!("[hour]:[minute]");
+                d.jam_rawat.format(&format).unwrap_or_default()
+            })
+            .into(),
             examination: examination,
             medication: medication,
             doctor: d.nm_dokter.unwrap_or("-".into()),
@@ -231,10 +236,7 @@ async fn handle_pdf(
                 _ => "-".into(),
             },
             date_of_birth: match patient_data.tgl_lahir {
-                Some(date) => {
-                    let format = format_description!("[year]-[month]-[day]");
-                    date.format(&format).unwrap_or("-".into())
-                }
+                Some(date) => utils::date_to_str_id(&date),
                 None => "-".into(),
             },
             mr_no: patient_data.no_rkm_medis,

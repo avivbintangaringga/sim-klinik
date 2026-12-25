@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use time::Date;
 use tracing::{error, info};
 
 pub struct TempFileGuard {
@@ -39,4 +40,23 @@ impl Drop for TempFileGuard {
 
 pub fn b64_encode(input: impl AsRef<[u8]>) -> String {
     URL_SAFE_NO_PAD.encode(input)
+}
+
+pub fn date_to_str_id(date: &Date) -> String {
+    let month = match date.month() {
+        time::Month::January => "Januari",
+        time::Month::February => "Februari",
+        time::Month::March => "Maret",
+        time::Month::April => "April",
+        time::Month::May => "Mei",
+        time::Month::June => "Juni",
+        time::Month::July => "Juli",
+        time::Month::August => "Agustus",
+        time::Month::September => "September",
+        time::Month::October => "Oktober",
+        time::Month::November => "November",
+        time::Month::December => "Desember",
+    };
+
+    format!("{:02} {} {}", date.day(), month, date.year())
 }

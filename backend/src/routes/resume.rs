@@ -12,6 +12,7 @@ use crate::{
     extractor::Base64Path,
     models::{ApiResponse, AppError, Hospital},
     state::AppState,
+    utils,
 };
 
 pub fn register_routes() -> Router<AppState> {
@@ -154,10 +155,7 @@ async fn handle_pdf(
             _ => "-".into(),
         },
         date_of_birth: match patient_data.tgl_lahir {
-            Some(date) => {
-                let format = format_description!("[year]-[month]-[day]");
-                date.format(&format).unwrap_or("-".into())
-            }
+            Some(date) => utils::date_to_str_id(&date),
             None => "-".into(),
         },
         mr_no: patient_data.no_rkm_medis,
