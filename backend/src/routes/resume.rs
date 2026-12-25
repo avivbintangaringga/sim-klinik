@@ -117,7 +117,8 @@ async fn handle_pdf(
         "select
         p.nm_pasien,
         p.jk,
-        p.umur,
+        rp.umurdaftar,
+        rp.sttsumur,
         p.pekerjaan,
         p.alamat,
         p.tgl_lahir,
@@ -136,9 +137,17 @@ async fn handle_pdf(
     .fetch_one(&state.db)
     .await?;
 
+    let umur = format!(
+        "{} {}",
+        patient_data
+            .umurdaftar
+            .map_or_else(|| "-".to_string(), |n| n.to_string()),
+        patient_data.sttsumur.unwrap_or("".into()),
+    );
+
     let patient = Patient {
         name: patient_data.nm_pasien.unwrap_or("(Tidak dikenal)".into()),
-        age: patient_data.umur,
+        age: umur,
         gender: match patient_data.jk.as_deref() {
             Some("L") => "Laki-laki".into(),
             Some("P") => "Perempuan".into(),
