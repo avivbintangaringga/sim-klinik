@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Multipart, State},
     response::IntoResponse,
@@ -147,7 +147,7 @@ async fn handle_get(
     };
 
     let json = serde_json::json!(response);
-    Ok(Json(json))
+    Ok(ApiResponse::ok(json, None, None))
 }
 
 async fn handle_upload(
