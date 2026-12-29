@@ -167,7 +167,7 @@ async fn get_all(
 
     let apply_filters = |qb: &mut QueryBuilder<MySql>| {
         if active_only {
-            qb.push(" and ki.tgl_keluar = null");
+            qb.push(" and ki.tgl_keluar is null ");
         } else {
             if let (Some(in_date_start), Some(in_date_end)) =
                 (filter.in_date_start, filter.in_date_end)
