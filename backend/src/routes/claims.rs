@@ -7,7 +7,7 @@ use axum::{
 };
 use futures::future::{OptionFuture, join_all};
 use serde::Serialize;
-use sqlx::{Pool, QueryBuilder, Sqlite, prelude::FromRow, types::Uuid};
+use sqlx::{Pool, QueryBuilder, Sqlite, Transaction, prelude::FromRow, types::Uuid};
 use tracing::warn;
 
 use crate::{
@@ -81,6 +81,22 @@ async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<Claim>, sql
         .bind(id)
         .fetch_optional(pool)
         .await
+}
+
+async fn select_or_create_claim(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> anyhow::Result<Claim> {
+    sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat) do nothing")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query_as::<Sqlite, Claim>("select * from claims where no_rawat = ?")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(Into::into)
 }
 
 async fn build_claim_response(
@@ -336,9 +352,9 @@ async fn handle_upload(
         let mut guard = TempFileGuard::new();
         let mut tx = db_app.begin().await?;
 
-        let claim = fetch_claim(&state.db_app, &id)
-            .await?
-            .unwrap_or_else(|| Claim::empty(id.clone()));
+        let claim = select_or_create_claim(&mut tx, &id)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot find nor create claim: {e}")))?;
 
         let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("update claims set ");
         let mut separated = qb.separated(", ");
