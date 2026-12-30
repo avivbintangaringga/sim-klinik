@@ -18,10 +18,27 @@ use crate::{
     utils::{self, TempFileGuard},
 };
 
+mod admission_order;
+mod examination;
+mod inpatient_proof;
+mod lab_results;
+mod primary_claim;
+mod resume;
+mod service_proof;
+mod service_statement;
+
 pub fn register_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}", get(handle_get))
         .route("/{id}", post(handle_upload))
+        .nest("/admission-order", admission_order::register_routes())
+        .nest("/examination", examination::register_routes())
+        .nest("/inpatient-proof", inpatient_proof::register_routes())
+        .nest("/lab-results", lab_results::register_routes())
+        .nest("/primary-claim", primary_claim::register_routes())
+        .nest("/resume", resume::register_routes())
+        .nest("/service-proof", service_proof::register_routes())
+        .nest("/service-statement", service_statement::register_routes())
         .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
 }
 

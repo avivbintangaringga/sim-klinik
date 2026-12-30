@@ -1,0 +1,11 @@
+use axum::{Router, extract::State, response::IntoResponse, routing::get};
+
+use crate::{models::AppError, state::AppState};
+
+pub fn register_routes() -> Router<AppState> {
+    Router::new().route("/", get(handle_get))
+}
+
+async fn handle_get(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
+    Ok(())
+}
