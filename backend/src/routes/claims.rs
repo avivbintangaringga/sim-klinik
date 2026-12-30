@@ -86,7 +86,7 @@ async fn handle_get(
         p.no_rkm_medis
         from reg_periksa rp
         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
-        where rp.no_rawat = ?",
+        where rp.no_rawat = ? and status_lanjut = 'Ranap'",
         id
     )
     .fetch_one(&state.db)
@@ -224,7 +224,7 @@ async fn handle_upload(
         p.no_rkm_medis
         from reg_periksa rp
         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
-        where rp.no_rawat = ?",
+        where rp.no_rawat = ? and status_lanjut = 'Ranap'",
         id
     )
     .fetch_one(&state.db)
