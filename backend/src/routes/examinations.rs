@@ -1,25 +1,15 @@
-use axum::{
-    Router,
-    extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::IntoResponse,
-    routing::get,
-};
-use indoc::formatdoc;
+use axum::{Router, extract::State, response::IntoResponse, routing::get};
 use serde::{Deserialize, Serialize};
-use time::{Date, Time, macros::format_description};
+use time::{Date, Time};
 
 use crate::{
     extractor::Base64Path,
-    models::{ApiResponse, AppError, Hospital},
+    models::{ApiResponse, AppError},
     state::AppState,
-    utils,
 };
 
 pub fn register_routes() -> Router<AppState> {
-    Router::new()
-        .route("/{id}", get(handle_get))
-        .route("/{id}/pdf", get(handle_pdf))
+    Router::new().route("/{id}", get(handle_get))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
@@ -62,61 +52,28 @@ impl From<String> for Consciousness {
 }
 
 #[derive(Serialize)]
-struct Examination {
-    no_rawat: String,
-    tgl_perawatan: Date,
-    jam_rawat: Time,
-    suhu_tubuh: Option<String>,
-    tensi: String,
-    nadi: Option<String>,
-    respirasi: Option<String>,
-    tinggi: Option<String>,
-    berat: Option<String>,
-    spo2: String,
-    gcs: Option<String>,
-    kesadaran: Consciousness,
-    keluhan: Option<String>,
-    pemeriksaan: Option<String>,
-    alergi: Option<String>,
-    penilaian: String,
-    rtl: String,
-    instruksi: String,
-    evaluasi: String,
-    nip: String,
-    nm_dokter: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "kebab-case")]
-struct Patient {
-    name: String,
-    age: String,
-    gender: String,
-    date_of_birth: String,
-    mr_no: String,
-    job: String,
-    address: String,
-}
-
-#[derive(Debug, Serialize)]
-struct Meta {
-    room: String,
-}
-
-#[derive(Debug, Serialize)]
-struct ExaminationRow {
-    datetime: String,
-    examination: String,
-    medication: String,
-    doctor: String,
-}
-
-#[derive(Debug, Serialize)]
-struct Input {
-    patient: Patient,
-    meta: Meta,
-    examinations: Vec<ExaminationRow>,
-    hospital: Hospital,
+pub struct Examination {
+    pub no_rawat: String,
+    pub tgl_perawatan: Date,
+    pub jam_rawat: Time,
+    pub suhu_tubuh: Option<String>,
+    pub tensi: String,
+    pub nadi: Option<String>,
+    pub respirasi: Option<String>,
+    pub tinggi: Option<String>,
+    pub berat: Option<String>,
+    pub spo2: String,
+    pub gcs: Option<String>,
+    pub kesadaran: Consciousness,
+    pub keluhan: Option<String>,
+    pub pemeriksaan: Option<String>,
+    pub alergi: Option<String>,
+    pub penilaian: String,
+    pub rtl: String,
+    pub instruksi: String,
+    pub evaluasi: String,
+    pub nip: String,
+    pub nm_dokter: Option<String>,
 }
 
 async fn handle_get(
@@ -138,133 +95,4 @@ async fn handle_get(
 
     let json = serde_json::to_value(data).ok();
     Ok(ApiResponse::ok(json, None, None))
-}
-
-async fn handle_pdf(
-    State(state): State<AppState>,
-    Base64Path(id): Base64Path,
-) -> Result<impl IntoResponse, AppError> {
-    let data = sqlx::query_as!(
-        Examination,
-        "select pr.*,
-        d.nm_dokter
-        from pemeriksaan_ranap pr
-        inner join dokter d on pr.nip = d.kd_dokter
-        where pr.no_rawat = ?",
-        id
-    )
-    .fetch_all(&state.db)
-    .await?;
-
-    let hospital_data = Hospital::get(&state.db).await?;
-
-    let patient_data = sqlx::query!(
-        "select
-        p.nm_pasien,
-        p.jk,
-        rp.umurdaftar,
-        rp.sttsumur,
-        p.pekerjaan,
-        p.alamat,
-        p.tgl_lahir,
-        p.no_rkm_medis,
-        ki.kd_kamar
-        from reg_periksa rp
-        inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
-        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
-        where rp.no_rawat = ?",
-        id
-    )
-    .fetch_one(&state.db)
-    .await?;
-
-    let mut examination_rows: Vec<ExaminationRow> = Vec::new();
-    for d in data {
-        let examination = formatdoc!(
-            "
-            Subjek:
-            {}
-
-            Objek:
-            {}
-
-            Asesmen:
-            {}",
-            d.keluhan.unwrap_or("-".into()),
-            d.pemeriksaan.unwrap_or("-".into()),
-            d.penilaian
-        )
-        .trim()
-        .to_string();
-
-        let medication = formatdoc!(
-            "
-            Plan:
-            {}",
-            d.rtl
-        )
-        .trim()
-        .to_string();
-
-        examination_rows.push(ExaminationRow {
-            datetime: format!("{} {}", utils::date_to_str_id(&d.tgl_perawatan), {
-                let format = format_description!("[hour]:[minute]");
-                d.jam_rawat.format(&format).unwrap_or_default()
-            })
-            .into(),
-            examination: examination,
-            medication: medication,
-            doctor: d.nm_dokter.unwrap_or("-".into()),
-        });
-    }
-
-    let umur = format!(
-        "{} {}",
-        patient_data
-            .umurdaftar
-            .map_or_else(|| "-".to_string(), |n| n.to_string()),
-        patient_data.sttsumur.unwrap_or("".into()),
-    );
-
-    let input = Input {
-        patient: Patient {
-            name: patient_data.nm_pasien.unwrap_or("(Tidak dikenal)".into()),
-            age: umur,
-            gender: match patient_data.jk.as_deref() {
-                Some("L") => "Laki-laki".into(),
-                Some("P") => "Perempuan".into(),
-                _ => "-".into(),
-            },
-            date_of_birth: match patient_data.tgl_lahir {
-                Some(date) => utils::date_to_str_id(&date),
-                None => "-".into(),
-            },
-            mr_no: patient_data.no_rkm_medis,
-            job: patient_data.pekerjaan.unwrap_or("-".into()),
-            address: patient_data.alamat.unwrap_or("-".into()),
-        },
-        meta: Meta {
-            room: patient_data.kd_kamar,
-        },
-        examinations: examination_rows,
-        hospital: hospital_data,
-    };
-
-    let pdf = state.typst.pdf("examination.typ", Some(&input));
-
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/pdf"),
-    );
-
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        HeaderValue::from_str(&format!(
-            "inline; filename=\"Catatan Pemeriksaan - {}.pdf\"",
-            &input.patient.name
-        ))?,
-    );
-
-    Ok((StatusCode::OK, headers, pdf))
 }
