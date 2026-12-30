@@ -43,7 +43,7 @@ struct Paginator {
     #[validate(range(min = 1, max = 200))]
     page_size: Option<usize>,
 
-    #[validate(range(min = 1))]
+    #[validate(range(min = 1, max = 10_000))]
     page_no: Option<usize>,
 }
 
