@@ -106,8 +106,8 @@ impl SortField {
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 enum SortDirection {
-    #[default]
     Asc,
+    #[default]
     Desc,
 }
 
@@ -234,7 +234,7 @@ async fn get_all(
     let (rows, total) =
         tokio::try_join!(query.fetch_all(&state.db), count_query.fetch_one(&state.db))?;
 
-    let json = serde_json::to_value(&rows).ok();
+    let json = serde_json::to_value(&rows)?;
     let total_items = usize::try_from(total).unwrap_or(0);
     let total_pages = total_items.div_ceil(page_size);
     let meta = Metadata {
