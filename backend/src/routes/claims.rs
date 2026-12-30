@@ -47,15 +47,18 @@ impl Claim {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 enum FileResult {
-    Generated {
-        name: String,
-        url: String,
-    },
-    Uploaded {
-        #[serde(flatten)]
-        upload: Upload,
-        url: String,
-    },
+    Generated { name: String, url: String },
+    Uploaded { id: Uuid, name: String, url: String },
+}
+
+impl FileResult {
+    fn from_upload(upload: Upload, url: String) -> Self {
+        Self::Uploaded {
+            id: upload.id,
+            name: upload.original_name,
+            url,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -143,17 +146,17 @@ async fn build_claim_response(
 
     let fkpp = map_upload(claim.fkpp).await.map(|upload| {
         let url = get_upload_url(&upload);
-        FileResult::Uploaded { upload, url }
+        FileResult::from_upload(upload, url)
     });
 
     let surat_pernyataan = map_upload(claim.surat_pernyataan).await.map(|upload| {
         let url = get_upload_url(&upload);
-        FileResult::Uploaded { upload, url }
+        FileResult::from_upload(upload, url)
     });
 
     let bukti_pelayanan = map_upload(claim.bukti_pelayanan).await.map(|upload| {
         let url = get_upload_url(&upload);
-        FileResult::Uploaded { upload, url }
+        FileResult::from_upload(upload, url)
     });
 
     let surat_perintah_ranap = Some(FileResult::Generated {
@@ -193,7 +196,7 @@ async fn build_claim_response(
         .filter_map(Result::ok)
         .map(|upload| {
             let url = get_upload_url(&upload);
-            FileResult::Uploaded { upload, url }
+            FileResult::from_upload(upload, url)
         })
         .collect::<Vec<_>>();
 
