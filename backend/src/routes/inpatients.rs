@@ -11,6 +11,7 @@ use sqlx::{
     prelude::FromRow,
     types::time::{Date, Time},
 };
+use tracing::info;
 use validator::{Validate, ValidationError};
 
 use crate::{
@@ -124,6 +125,7 @@ async fn get_all(
     Valid(Query(sort)): Valid<Query<Sort>>,
 ) -> Result<impl IntoResponse, AppError> {
     let active_only = filter.active_only.unwrap_or(false);
+    info!("active_only : {active_only}");
 
     let mut qb: QueryBuilder<MySql> = QueryBuilder::new(
         "select
@@ -133,8 +135,8 @@ async fn get_all(
         ki.kd_kamar,
         ki.tgl_masuk,
         ki.jam_masuk,
-        ki.tgl_keluar,
-        ki.jam_keluar,
+        cast(nullif(ki.tgl_keluar, '0000-00-00') as date) as tgl_keluar,
+        cast(nullif(ki.jam_keluar, '00:00:00') as time) as jam_keluar,
         ki.stts_pulang,
         d.nm_dokter,
         REPLACE(
@@ -162,7 +164,7 @@ async fn get_all(
 
     let apply_filters = |qb: &mut QueryBuilder<MySql>, with_sort: bool| {
         if active_only {
-            qb.push(" and ki.tgl_keluar is null ");
+            qb.push(" and (ki.tgl_keluar is null or ki.tgl_keluar = '0000-00-00') ");
         } else {
             if let (Some(in_date_start), Some(in_date_end)) =
                 (filter.in_date_start, filter.in_date_end)
