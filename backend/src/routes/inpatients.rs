@@ -11,7 +11,6 @@ use sqlx::{
     prelude::FromRow,
     types::time::{Date, Time},
 };
-use tracing::info;
 use validator::{Validate, ValidationError};
 
 use crate::{
@@ -126,10 +125,6 @@ async fn get_all(
 ) -> Result<impl IntoResponse, AppError> {
     let active_only = filter.active_only.unwrap_or(false);
 
-    info!("paginator: {:?}", paginator);
-    info!("filter: {:?}", filter);
-    info!("sort: {:?}", sort);
-
     let mut qb: QueryBuilder<MySql> = QueryBuilder::new(
         "select
         rp.no_rawat,
@@ -165,7 +160,7 @@ async fn get_all(
         where rp.status_lanjut = 'Ranap'",
     );
 
-    let apply_filters = |qb: &mut QueryBuilder<MySql>| {
+    let apply_filters = |qb: &mut QueryBuilder<MySql>, with_sort: bool| {
         if active_only {
             qb.push(" and ki.tgl_keluar is null ");
         } else {
@@ -216,24 +211,26 @@ async fn get_all(
 
                 qb.push(format!("{col} like "));
                 qb.push_bind(&pattern);
-                qb.push(r" escape '\' ");
+                qb.push(r" escape '\\' ");
             }
             qb.push(")");
         }
 
-        if let Some(sort_by) = sort.sort_by.as_ref() {
-            let order = match sort.order.as_ref().unwrap_or(&SortDirection::Desc) {
-                SortDirection::Asc => "asc",
-                SortDirection::Desc => "desc",
-            };
+        if with_sort {
+            if let Some(sort_by) = sort.sort_by.as_ref() {
+                let order = match sort.order.as_ref().unwrap_or(&SortDirection::Desc) {
+                    SortDirection::Asc => "asc",
+                    SortDirection::Desc => "desc",
+                };
 
-            let sort_by = sort_by.column();
-            qb.push(format!(" order by {sort_by} {order}"));
+                let sort_by = sort_by.column();
+                qb.push(format!(" order by {sort_by} {order}"));
+            }
         }
     };
 
-    apply_filters(&mut qb);
-    apply_filters(&mut count_qb);
+    apply_filters(&mut qb, true);
+    apply_filters(&mut count_qb, false);
 
     let page_size = paginator.page_size.unwrap_or(50);
     let page_no = paginator.page_no.unwrap_or(1);
