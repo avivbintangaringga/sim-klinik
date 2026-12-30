@@ -5,6 +5,7 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
+use futures::future::{OptionFuture, join_all};
 use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite, Transaction, prelude::FromRow, types::Uuid};
 use tracing::warn;
@@ -12,7 +13,7 @@ use tracing::warn;
 use crate::{
     extractor::{Base64Path, BaseUrl},
     models::{ApiResponse, AppError},
-    routes::uploads::{self},
+    routes::uploads::{self, Upload},
     state::AppState,
     utils::{self, TempFileGuard},
 };
@@ -33,21 +34,35 @@ struct Claim {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum FileResult {
+    Generated {
+        name: String,
+        url: String,
+    },
+    Uploaded {
+        #[serde(flatten)]
+        upload: Upload,
+        url: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
 struct Response {
-    fkpp: Option<String>,
-    surat_pernyataan: Option<String>,
-    bukti_pelayanan: Option<String>,
-    surat_perintah_ranap: Option<String>,
-    resume_medis: Option<String>,
-    catatan_pemeriksaan: Option<String>,
-    hasil_lab: Vec<String>,
+    fkpp: Option<FileResult>,
+    surat_pernyataan: Option<FileResult>,
+    bukti_pelayanan: Option<FileResult>,
+    surat_perintah_ranap: Option<FileResult>,
+    resume_medis: Option<FileResult>,
+    catatan_pemeriksaan: Option<FileResult>,
+    hasil_lab: Vec<FileResult>,
 }
 
 async fn select_or_create_claim(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> anyhow::Result<Claim> {
-    sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat_ do nothing")
+    sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat) do nothing")
         .bind(id)
         .execute(&mut **tx)
         .await?;
@@ -60,29 +75,26 @@ async fn select_or_create_claim(
     Ok(claims)
 }
 
-fn format_upload_url(base_url: &BaseUrl, uuid: &Option<Uuid>) -> Option<String> {
-    uuid.map(|v| format!("{}/api/uploads/{}", base_url.as_url(), v))
-}
-
 async fn handle_get(
     State(state): State<AppState>,
     base_url: BaseUrl,
     Base64Path(id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
-    let no_rawat_exists = sqlx::query_scalar!(
-        "select exists(select 1 from kamar_inap where no_rawat = ?) as \"exists: bool\"",
+    let patient_data = sqlx::query!(
+        "select
+        p.nm_pasien,
+        p.no_rkm_medis
+        from reg_periksa rp
+        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+        where rp.no_rawat = ?",
         id
     )
     .fetch_one(&state.db)
     .await?;
 
-    if !no_rawat_exists {
-        return Err(AppError::NotFound);
-    }
-
     let mut tx = state.db_app.begin().await?;
 
-    let hasil_lab = sqlx::query_scalar::<sqlx::Sqlite, Uuid>(
+    let lab_results = sqlx::query_scalar::<sqlx::Sqlite, Uuid>(
         "select upload_id from lab_results where no_rawat = ?",
     )
     .bind(&id)
@@ -121,21 +133,79 @@ async fn handle_get(
         &no_rawat_b64
     ));
 
+    let map_upload = async |data: Option<Uuid>| -> Option<Upload> {
+        OptionFuture::from(data.map(async |id| uploads::find_upload(&state.db_app, &id).await))
+            .await
+            .and_then(Result::ok)
+    };
+
+    let get_upload_url =
+        |upload: &Upload| format!("{}/api/uploads/{}", &base_url.as_url(), &upload.id);
+
+    let fkpp = map_upload(claim.fkpp).await.map(|upload| {
+        let url = get_upload_url(&upload);
+        FileResult::Uploaded { upload, url }
+    });
+
+    let surat_pernyataan = map_upload(claim.surat_pernyataan).await.map(|upload| {
+        let url = get_upload_url(&upload);
+        FileResult::Uploaded { upload, url }
+    });
+
+    let bukti_pelayanan = map_upload(claim.bukti_pelayanan).await.map(|upload| {
+        let url = get_upload_url(&upload);
+        FileResult::Uploaded { upload, url }
+    });
+
+    let surat_perintah_ranap = Some(FileResult::Generated {
+        name: format!(
+            "Surat Perintah Rawat Inap - [{}] {}.pdf",
+            patient_data.no_rkm_medis,
+            patient_data.nm_pasien.as_deref().unwrap_or_default()
+        ),
+        url: format!("{}/api/warrants/{}/pdf", &base_url.as_url(), &no_rawat_b64),
+    });
+
+    let resume_medis = resume_url.map(|url| FileResult::Generated {
+        name: format!(
+            "Resume Medis - [{}] {}.pdf",
+            patient_data.no_rkm_medis,
+            patient_data.nm_pasien.as_deref().unwrap_or_default()
+        ),
+        url,
+    });
+
+    let catatan_pemeriksaan = examinations_url.map(|url| FileResult::Generated {
+        name: format!(
+            "Catatan Pemeriksaan - [{}] {}.pdf",
+            patient_data.no_rkm_medis,
+            patient_data.nm_pasien.as_deref().unwrap_or_default()
+        ),
+        url,
+    });
+
+    let hasil_lab_tasks = lab_results
+        .iter()
+        .map(|id| uploads::find_upload(&state.db_app, id));
+
+    let hasil_lab = join_all(hasil_lab_tasks)
+        .await
+        .into_iter()
+        .filter_map(Result::ok)
+        .map(|upload| {
+            let url = get_upload_url(&upload);
+            FileResult::Uploaded { upload, url }
+        })
+        .collect::<Vec<_>>();
+
     let response = Response {
-        fkpp: format_upload_url(&base_url, &claim.fkpp),
-        surat_pernyataan: format_upload_url(&base_url, &claim.surat_pernyataan),
-        bukti_pelayanan: format_upload_url(&base_url, &claim.bukti_pelayanan),
-        surat_perintah_ranap: Some(format!(
-            "{}/api/warrants/{}/pdf",
-            &base_url.as_url(),
-            &no_rawat_b64
-        )),
-        resume_medis: resume_url,
-        catatan_pemeriksaan: examinations_url,
-        hasil_lab: hasil_lab
-            .into_iter()
-            .filter_map(|v| format_upload_url(&base_url, &Some(v)))
-            .collect::<Vec<_>>(),
+        fkpp,
+        surat_pernyataan,
+        bukti_pelayanan,
+        surat_perintah_ranap,
+        resume_medis,
+        catatan_pemeriksaan,
+        hasil_lab,
     };
 
     let json = serde_json::json!(response);
@@ -148,16 +218,17 @@ async fn handle_upload(
     Base64Path(id): Base64Path,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
-    let no_rawat_exists = sqlx::query_scalar!(
-        "select exists(select 1 from kamar_inap where no_rawat = ?) as \"exists: bool\"",
+    let patient_data = sqlx::query!(
+        "select
+        p.nm_pasien,
+        p.no_rkm_medis
+        from reg_periksa rp
+        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+        where rp.no_rawat = ?",
         id
     )
     .fetch_one(&state.db)
     .await?;
-
-    if !no_rawat_exists {
-        return Err(AppError::NotFound);
-    }
 
     let mut fkpp = None;
     let mut surat_pernyataan = None;
@@ -247,11 +318,11 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let uuid = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
-            separated.push("fkpp = ").push_bind_unseparated(uuid);
+            separated.push("fkpp = ").push_bind_unseparated(upload.id);
             has_updates = true;
         }
 
@@ -260,13 +331,13 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let uuid = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
             separated
                 .push("surat_pernyataan = ")
-                .push_bind_unseparated(uuid);
+                .push_bind_unseparated(upload.id);
             has_updates = true;
         }
 
@@ -275,13 +346,13 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let uuid = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
             separated
                 .push("bukti_pelayanan = ")
-                .push_bind_unseparated(uuid);
+                .push_bind_unseparated(upload.id);
             has_updates = true;
         }
 
@@ -296,13 +367,13 @@ async fn handle_upload(
             delete_upload_ids.extend(old_ids);
 
             for data in hasil_lab {
-                let uuid = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+                let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
                     .await
                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
                 sqlx::query("insert into lab_results (no_rawat, upload_id) values (?, ?)")
                     .bind(&id)
-                    .bind(&uuid)
+                    .bind(&upload.id)
                     .execute(&mut *tx)
                     .await?;
             }
@@ -348,17 +419,85 @@ async fn handle_upload(
         .await?
         .then_some(format!("{}/api/examinations/{}/pdf", &base_url.as_url(), &no_rawat_b64));
 
+        let map_upload = async |data: Option<Uuid>| -> Option<Upload> {
+            OptionFuture::from(data.map(async |id| uploads::find_upload(&state.db_app, &id).await))
+                .await
+                .and_then(Result::ok)
+        };
+
+        let get_upload_url =
+            |upload: &Upload| format!("{}/api/uploads/{}", &base_url.as_url(), &upload.id);
+
+        let fkpp = map_upload(updated_claim.fkpp)
+            .await
+            .map(|upload| {
+                let url = get_upload_url(&upload);
+                FileResult::Uploaded { upload, url }
+            });
+
+        let surat_pernyataan = map_upload(updated_claim.surat_pernyataan)
+            .await
+            .map(|upload| {
+                let url = get_upload_url(&upload);
+                FileResult::Uploaded { upload, url }
+            });
+
+        let bukti_pelayanan = map_upload(updated_claim.bukti_pelayanan)
+            .await
+            .map(|upload| {
+                let url = get_upload_url(&upload);
+                FileResult::Uploaded { upload, url }
+            });
+
+        let surat_perintah_ranap = Some(FileResult::Generated {
+            name: format!(
+                "Surat Perintah Rawat Inap - [{}] {}.pdf",
+                patient_data.no_rkm_medis,
+                patient_data.nm_pasien.as_deref().unwrap_or_default()
+            ),
+            url: format!("{}/api/warrants/{}/pdf", &base_url.as_url(), &no_rawat_b64),
+        });
+
+        let resume_medis = resume_url.map(|url| FileResult::Generated {
+            name: format!(
+                "Resume Medis - [{}] {}.pdf",
+                patient_data.no_rkm_medis,
+                patient_data.nm_pasien.as_deref().unwrap_or_default()
+            ),
+            url,
+        });
+
+        let catatan_pemeriksaan = examinations_url.map(|url| FileResult::Generated {
+            name: format!(
+                "Catatan Pemeriksaan - [{}] {}.pdf",
+                patient_data.no_rkm_medis,
+                patient_data.nm_pasien.as_deref().unwrap_or_default()
+            ),
+            url,
+        });
+
+        let hasil_lab_tasks = lab_results
+            .iter()
+            .map(|id| uploads::find_upload(&state.db_app, id));
+
+        let hasil_lab = join_all(hasil_lab_tasks)
+            .await
+            .into_iter()
+            .filter_map(Result::ok)
+            .map(|upload| {
+                let url = get_upload_url(&upload);
+                FileResult::Uploaded { upload, url }
+            })
+            .collect::<Vec<_>>();
+
         let response = Response {
-            fkpp: format_upload_url(&base_url, &updated_claim.fkpp),
-            surat_pernyataan: format_upload_url(&base_url, &updated_claim.surat_pernyataan),
-            bukti_pelayanan: format_upload_url(&base_url, &updated_claim.bukti_pelayanan),
-            surat_perintah_ranap: Some(format!("{}/api/warrants/{}/pdf", &base_url.as_url(), &no_rawat_b64)),
-            resume_medis: resume_url,
-            catatan_pemeriksaan: examinations_url,
-            hasil_lab: lab_results
-                .into_iter()
-                .filter_map(|v| format_upload_url(&base_url, &Some(v)))
-                .collect::<Vec<_>>(),
+            fkpp,
+            surat_pernyataan,
+            bukti_pelayanan,
+            surat_perintah_ranap,
+            resume_medis,
+            catatan_pemeriksaan,
+            hasil_lab,
         };
 
         Ok::<Response, AppError>(response)

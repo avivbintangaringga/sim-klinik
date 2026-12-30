@@ -1,6 +1,5 @@
 use std::{io::ErrorKind, path};
 
-use anyhow::bail;
 use axum::{
     Router,
     body::Bytes,
@@ -10,7 +9,7 @@ use axum::{
     routing::get,
 };
 use serde::Serialize;
-use sqlx::{Pool, Sqlite, Transaction, prelude::FromRow};
+use sqlx::{Pool, Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::{models::AppError, routes::uploads, state::AppState, utils::TempFileGuard};
@@ -19,12 +18,18 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/{id}", get(handle_get))
 }
 
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Upload {
+    pub id: Uuid,
+    pub name: String,
+}
+
 pub async fn create_upload(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &mut TempFileGuard,
     ext: String,
     data: Bytes,
-) -> anyhow::Result<Uuid> {
+) -> anyhow::Result<Upload> {
     tokio::fs::create_dir_all("uploads").await?;
 
     let uuid = Uuid::now_v7();
@@ -34,17 +39,15 @@ pub async fn create_upload(
     guard.push(file_path.clone());
     tokio::fs::write(&file_path, data).await?;
 
-    let result = sqlx::query("insert into uploads (id, name) values (?, ?)")
-        .bind(&uuid)
-        .bind(&file_name)
-        .execute(&mut **tx)
-        .await?;
+    let result = sqlx::query_as::<Sqlite, Upload>(
+        "insert into uploads (id, name) values (?, ?) returning *",
+    )
+    .bind(&uuid)
+    .bind(&file_name)
+    .fetch_one(&mut **tx)
+    .await?;
 
-    if result.rows_affected() < 1 {
-        bail!("cannot create a row on uploads table");
-    }
-
-    Ok(uuid)
+    Ok(result)
 }
 
 pub async fn delete_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<()> {
@@ -70,10 +73,13 @@ pub async fn read_file(name: &str) -> anyhow::Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
-#[derive(Debug, Serialize, FromRow)]
-pub struct Upload {
-    pub id: Uuid,
-    pub name: String,
+pub async fn find_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<Upload> {
+    let upload = sqlx::query_as::<sqlx::Sqlite, Upload>("select * from uploads where id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+
+    Ok(upload)
 }
 
 async fn handle_get(
@@ -82,10 +88,9 @@ async fn handle_get(
 ) -> Result<impl IntoResponse, AppError> {
     let uuid = Uuid::try_from(id).map_err(|_| AppError::NotFound)?;
 
-    let data = sqlx::query_as::<sqlx::Sqlite, Upload>("select * from uploads where id = ?")
-        .bind(uuid)
-        .fetch_one(&state.db_app)
-        .await?;
+    let data = find_upload(&state.db_app, &uuid)
+        .await
+        .map_err(|_| AppError::NotFound)?;
 
     let file_content = uploads::read_file(&data.name)
         .await
