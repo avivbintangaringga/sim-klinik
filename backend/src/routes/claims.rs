@@ -230,10 +230,15 @@ async fn handle_upload(
     .fetch_one(&state.db)
     .await?;
 
+    struct FileInfo {
+        name: String,
+        data: Bytes,
+    }
+
     let mut fkpp = None;
     let mut surat_pernyataan = None;
     let mut bukti_pelayanan = None;
-    let mut hasil_lab: Vec<Bytes> = Vec::new();
+    let mut hasil_lab: Vec<FileInfo> = Vec::new();
 
     while let Some(field) = multipart
         .next_field()
@@ -270,9 +275,24 @@ async fn handle_upload(
         }
 
         match name.as_str() {
-            "fkpp" => fkpp = Some(file_data),
-            "surat_pernyataan" => surat_pernyataan = Some(file_data),
-            "bukti_pelayanan" => bukti_pelayanan = Some(file_data),
+            "fkpp" => {
+                fkpp = Some(FileInfo {
+                    name: file_name,
+                    data: file_data,
+                })
+            }
+            "surat_pernyataan" => {
+                surat_pernyataan = Some(FileInfo {
+                    name: file_name,
+                    data: file_data,
+                })
+            }
+            "bukti_pelayanan" => {
+                bukti_pelayanan = Some(FileInfo {
+                    name: file_name,
+                    data: file_data,
+                })
+            }
             _ => {
                 if hasil_lab.len() >= 10 {
                     return Err(AppError::BadRequest(
@@ -280,7 +300,10 @@ async fn handle_upload(
                     ));
                 }
 
-                hasil_lab.push(file_data)
+                hasil_lab.push(FileInfo {
+                    name: file_name,
+                    data: file_data,
+                })
             }
         }
     }
@@ -318,7 +341,7 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -331,7 +354,7 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -346,7 +369,7 @@ async fn handle_upload(
                 delete_upload_ids.push(upload_id);
             }
 
-            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+            let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
                 .await
                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -367,7 +390,7 @@ async fn handle_upload(
             delete_upload_ids.extend(old_ids);
 
             for data in hasil_lab {
-                let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data)
+                let upload = uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
                     .await
                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 

@@ -22,6 +22,7 @@ pub fn register_routes() -> Router<AppState> {
 pub struct Upload {
     pub id: Uuid,
     pub name: String,
+    pub original_name: String,
 }
 
 pub async fn create_upload(
@@ -29,6 +30,7 @@ pub async fn create_upload(
     guard: &mut TempFileGuard,
     ext: String,
     data: Bytes,
+    original_file_name: String,
 ) -> anyhow::Result<Upload> {
     tokio::fs::create_dir_all("uploads").await?;
 
@@ -40,10 +42,11 @@ pub async fn create_upload(
     tokio::fs::write(&file_path, data).await?;
 
     let result = sqlx::query_as::<Sqlite, Upload>(
-        "insert into uploads (id, name) values (?, ?) returning *",
+        "insert into uploads (id, name, original_name) values (?, ?, ?) returning *",
     )
     .bind(&uuid)
     .bind(&file_name)
+    .bind(&original_file_name)
     .fetch_one(&mut **tx)
     .await?;
 
