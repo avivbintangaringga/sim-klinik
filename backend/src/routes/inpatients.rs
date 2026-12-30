@@ -186,8 +186,20 @@ async fn get_all(
             }
         }
 
-        if let Some(q) = filter.q.as_ref() {
-            let pattern = format!("%{}%", &q.to_lowercase());
+        fn escape_like(input: &str) -> String {
+            input
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+        }
+
+        if let Some(q) = filter
+            .q
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            let pattern = format!("%{}%", escape_like(q));
             let columns = [
                 "rp.no_rawat",
                 "p.no_rkm_medis",
@@ -202,8 +214,9 @@ async fn get_all(
                     qb.push(" or ");
                 }
 
-                qb.push(format!("lower({col}) like "));
+                qb.push(format!("{col} like "));
                 qb.push_bind(&pattern);
+                qb.push(r" escape '\' ");
             }
             qb.push(")");
         }
