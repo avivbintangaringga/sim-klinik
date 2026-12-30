@@ -21,7 +21,7 @@ pub fn register_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}", get(handle_get))
         .route("/{id}", post(handle_upload))
-        .layer(DefaultBodyLimit::max(13 * 5 * 1024 * 1024 + 1024 * 1024))
+        .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -47,25 +47,17 @@ async fn select_or_create_claim(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> anyhow::Result<Claim> {
-    let data = sqlx::query_as::<sqlx::Sqlite, Claim>("select * from claims where no_rawat = ?")
+    sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat_ do nothing")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+
+    let claims = sqlx::query_as::<sqlx::Sqlite, Claim>("select * from claims where no_rawat = ?")
         .bind(id)
         .fetch_one(&mut **tx)
-        .await;
+        .await?;
 
-    return match data {
-        Ok(claim) => Ok(claim),
-        Err(sqlx::Error::RowNotFound) => {
-            let claim = sqlx::query_as::<sqlx::Sqlite, Claim>(
-                "insert into claims (no_rawat) values (?) returning *",
-            )
-            .bind(id)
-            .fetch_one(&mut **tx)
-            .await?;
-
-            Ok(claim)
-        }
-        Err(e) => Err(e.into()),
-    };
+    Ok(claims)
 }
 
 fn format_upload_url(base_url: &BaseUrl, uuid: &Option<Uuid>) -> Option<String> {
