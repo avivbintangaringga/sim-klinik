@@ -9,7 +9,7 @@ use axum::{
     routing::get,
 };
 use serde::Serialize;
-use sqlx::{Pool, Sqlite, Transaction};
+use sqlx::{Executor, Sqlite, SqliteConnection};
 use uuid::Uuid;
 
 use crate::{models::AppError, routes::uploads, state::AppState, utils::TempFileGuard};
@@ -25,13 +25,16 @@ pub struct Upload {
     pub original_name: String,
 }
 
-pub async fn create_upload(
-    tx: &mut Transaction<'_, Sqlite>,
+pub async fn create_upload<'e, E>(
+    executor: E,
     guard: &mut TempFileGuard,
     ext: String,
     data: Bytes,
     original_file_name: String,
-) -> anyhow::Result<Upload> {
+) -> anyhow::Result<Upload>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
     tokio::fs::create_dir_all("uploads").await?;
 
     let uuid = Uuid::now_v7();
@@ -47,17 +50,17 @@ pub async fn create_upload(
     .bind(&uuid)
     .bind(&file_name)
     .bind(&original_file_name)
-    .fetch_one(&mut **tx)
+    .fetch_one(executor)
     .await?;
 
     Ok(result)
 }
 
-pub async fn delete_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<()> {
+pub async fn delete_upload(conn: &mut SqliteConnection, id: &Uuid) -> anyhow::Result<()> {
     let data =
         sqlx::query_as::<sqlx::Sqlite, Upload>("delete from uploads where id = ? returning *")
             .bind(id)
-            .fetch_one(pool)
+            .fetch_one(&mut *conn)
             .await?;
 
     let file_path = path::Path::new("uploads").join(&data.name);
@@ -76,10 +79,13 @@ pub async fn read_file(name: &str) -> anyhow::Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
-pub async fn find_upload(pool: &Pool<Sqlite>, id: &Uuid) -> anyhow::Result<Upload> {
+pub async fn find_upload<'e, E>(executor: E, id: &Uuid) -> anyhow::Result<Upload>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
     let upload = sqlx::query_as::<sqlx::Sqlite, Upload>("select * from uploads where id = ?")
         .bind(id)
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await?;
 
     Ok(upload)

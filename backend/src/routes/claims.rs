@@ -408,7 +408,7 @@ async fn handle_upload(
             }
 
             let upload =
-                uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
+                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
                     .await
                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -422,7 +422,7 @@ async fn handle_upload(
             }
 
             let upload =
-                uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
+                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
                     .await
                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -438,7 +438,7 @@ async fn handle_upload(
             }
 
             let upload =
-                uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
+                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
                     .await
                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
@@ -459,10 +459,15 @@ async fn handle_upload(
             delete_upload_ids.extend(old_ids);
 
             for data in hasil_lab {
-                let upload =
-                    uploads::create_upload(&mut tx, &mut guard, "pdf".into(), data.data, data.name)
-                        .await
-                        .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
+                let upload = uploads::create_upload(
+                    &mut *tx,
+                    &mut guard,
+                    "pdf".into(),
+                    data.data,
+                    data.name,
+                )
+                .await
+                .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
                 sqlx::query("insert into lab_results (no_rawat, upload_id) values (?, ?)")
                     .bind(&id)
@@ -483,8 +488,9 @@ async fn handle_upload(
         tx.commit().await?;
         guard.disarm();
 
+        let conn = &mut state.db_app.acquire().await?;
         for upload_id in delete_upload_ids {
-            if let Err(e) = uploads::delete_upload(&db_app, &upload_id).await {
+            if let Err(e) = uploads::delete_upload(&mut *conn, &upload_id).await {
                 warn!("failed to delete upload {upload_id}: {e:#}");
             }
         }

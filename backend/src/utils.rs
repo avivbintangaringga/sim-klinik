@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use axum::{body::Bytes, extract::Multipart};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use time::Date;
 use tracing::{error, info};
@@ -59,4 +60,40 @@ pub fn date_to_str_id(date: &Date) -> String {
     };
 
     format!("{:02} {} {}", date.day(), month, date.year())
+}
+
+pub struct MultipartFile {
+    pub name: String,
+    pub data: Bytes,
+    pub ext: String,
+}
+
+pub async fn extract_files_from_multipart(
+    multipart: &mut Multipart,
+) -> anyhow::Result<Vec<MultipartFile>> {
+    let mut result = Vec::new();
+
+    while let Some(field) = multipart.next_field().await? {
+        let is_file = field
+            .file_name()
+            .is_some_and(|name| !name.trim().is_empty());
+
+        if is_file {
+            let filename = field.file_name().unwrap_or("file").to_string();
+            let bytes = field.bytes().await?;
+            let ext = infer::get(&bytes)
+                .map(|ft| ft.extension())
+                .unwrap_or("bin")
+                .to_string();
+
+            result.push(MultipartFile {
+                name: filename,
+                data: bytes,
+                ext,
+            });
+        } else {
+        }
+    }
+
+    Ok(result)
 }
