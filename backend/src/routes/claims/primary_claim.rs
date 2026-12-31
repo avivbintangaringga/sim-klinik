@@ -6,79 +6,21 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use serde::{Deserialize, Serialize};
-use sqlx::{Sqlite, SqliteConnection, prelude::FromRow};
-use uuid::Uuid;
+use sqlx::{Sqlite, SqliteConnection};
 
 use crate::{
     extractor::Base64Path,
     models::{ApiResponse, AppError},
-    routes::uploads::{self, Upload},
+    routes::{
+        claims::{Claim, ClaimType},
+        uploads::{self, Upload},
+    },
     state::AppState,
     utils::{self, TempFileGuard},
 };
 
 pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get).post(handle_post))
-}
-
-#[derive(Debug, Serialize, Deserialize, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(rename_all = "snake_case")]
-pub enum ClaimType {
-    PrimaryClaim,
-    ServiceStatement,
-    ServiceProof,
-    LabResult,
-}
-
-#[derive(Debug, Serialize, Deserialize, FromRow)]
-#[serde(rename_all = "snake_case")]
-pub struct Claim {
-    id: Uuid,
-    no_rawat: String,
-    #[sqlx(rename = "type")]
-    #[serde(rename = "type")]
-    claim_type: ClaimType,
-    upload_id: Uuid,
-}
-
-impl Claim {
-    pub async fn create(
-        conn: &mut SqliteConnection,
-        inpatient_id: &str,
-        claim_type: ClaimType,
-        upload_id: Uuid,
-    ) -> anyhow::Result<Self> {
-        let id = Uuid::now_v7();
-
-        let claim = sqlx::query_as::<Sqlite, Claim>(
-            "insert into claims (id, no_rawat, type, upload_id) values (?, ?, ?, ?) returning *",
-        )
-        .bind(&id)
-        .bind(&inpatient_id)
-        .bind(&claim_type)
-        .bind(&upload_id)
-        .fetch_one(&mut *conn)
-        .await?;
-
-        Ok(claim)
-    }
-
-    pub async fn find(
-        conn: &mut SqliteConnection,
-        inpatient_id: &str,
-        claim_type: ClaimType,
-    ) -> anyhow::Result<Claim> {
-        let claim =
-            sqlx::query_as::<Sqlite, Claim>("select * from claims where no_rawat = ? and type = ?")
-                .bind(inpatient_id)
-                .bind(claim_type)
-                .fetch_one(&mut *conn)
-                .await?;
-
-        Ok(claim)
-    }
 }
 
 pub struct PrimaryClaim {

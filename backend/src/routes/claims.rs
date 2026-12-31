@@ -6,8 +6,10 @@ use axum::{
     routing::{get, post},
 };
 use futures::future::{OptionFuture, join_all};
-use serde::Serialize;
-use sqlx::{Pool, QueryBuilder, Sqlite, Transaction, prelude::FromRow, types::Uuid};
+use serde::{Deserialize, Serialize};
+use sqlx::{
+    Pool, QueryBuilder, Sqlite, SqliteConnection, Transaction, prelude::FromRow, types::Uuid,
+};
 use tracing::warn;
 
 use crate::{
@@ -61,6 +63,65 @@ pub fn register_routes() -> Router<AppState> {
             service_statement::register_routes(),
         )
         .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum ClaimType {
+    PrimaryClaim,
+    ServiceStatement,
+    ServiceProof,
+    LabResult,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "snake_case")]
+pub struct Claim {
+    id: Uuid,
+    no_rawat: String,
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    claim_type: ClaimType,
+    upload_id: Uuid,
+}
+
+impl Claim {
+    pub async fn create(
+        conn: &mut SqliteConnection,
+        inpatient_id: &str,
+        claim_type: ClaimType,
+        upload_id: Uuid,
+    ) -> anyhow::Result<Self> {
+        let id = Uuid::now_v7();
+
+        let claim = sqlx::query_as::<Sqlite, Claim>(
+            "insert into claims (id, no_rawat, type, upload_id) values (?, ?, ?, ?) returning *",
+        )
+        .bind(&id)
+        .bind(&inpatient_id)
+        .bind(&claim_type)
+        .bind(&upload_id)
+        .fetch_one(&mut *conn)
+        .await?;
+
+        Ok(claim)
+    }
+
+    pub async fn find(
+        conn: &mut SqliteConnection,
+        inpatient_id: &str,
+        claim_type: ClaimType,
+    ) -> anyhow::Result<Claim> {
+        let claim =
+            sqlx::query_as::<Sqlite, Claim>("select * from claims where no_rawat = ? and type = ?")
+                .bind(inpatient_id)
+                .bind(claim_type)
+                .fetch_one(&mut *conn)
+                .await?;
+
+        Ok(claim)
+    }
 }
 
 #[derive(Debug, Serialize, FromRow)]
