@@ -12,7 +12,7 @@ use crate::{
     extractor::Base64Path,
     models::{ApiResponse, AppError},
     routes::{
-        claims::{Claim, ClaimType},
+        claims::{Claim, ClaimDocument, ClaimType},
         uploads::{self, Upload},
     },
     state::AppState,
@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub fn register_routes() -> Router<AppState> {
-    Router::new().route("/", get(handle_get).post(handle_post))
+    Router::new().route("/", get(handle_get).post(handle_post).delete(handle_delete))
 }
 
 pub struct PrimaryClaim {
@@ -43,10 +43,6 @@ impl PrimaryClaim {
             .map_err(|e| AppError::Internal(format!("cannot find upload: {e}")))?;
 
         Ok(Self { claim, upload })
-    }
-
-    pub fn get_url(&self, base_url: &str) -> String {
-        format!("{}/claims/{}/primary-claim", base_url, self.claim.no_rawat)
     }
 
     pub async fn read_file(&self) -> anyhow::Result<Bytes> {
@@ -80,6 +76,12 @@ impl PrimaryClaim {
             .map_err(|e| AppError::Internal(format!("cannot create claim: {e}")))?;
 
         Ok(Self { claim, upload })
+    }
+}
+
+impl ClaimDocument for PrimaryClaim {
+    fn url(self, base_url: String) -> String {
+        format!("{}/claims/{}/primary-claim", base_url, self.claim.no_rawat)
     }
 }
 
@@ -150,5 +152,19 @@ async fn handle_post(
         claim.claim,
         None,
         "primary claim created successfully".to_string(),
+    ))
+}
+
+async fn handle_delete(
+    State(state): State<AppState>,
+    Base64Path(inpatient_id): Base64Path,
+) -> Result<impl IntoResponse, AppError> {
+    let conn = &mut state.db_app.acquire().await?;
+    let claim = PrimaryClaim::find(&mut *conn, &inpatient_id).await?;
+    let _ = uploads::delete_upload(&mut *conn, &claim.upload.id).await;
+    Ok(ApiResponse::ok(
+        claim.claim,
+        None,
+        Some("claim deleted successfully".into()),
     ))
 }

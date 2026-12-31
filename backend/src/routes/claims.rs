@@ -65,6 +65,10 @@ pub fn register_routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
 }
 
+pub trait ClaimDocument {
+    fn url(self, base_url: String) -> String;
+}
+
 #[derive(Debug, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
@@ -78,12 +82,12 @@ pub enum ClaimType {
 #[derive(Debug, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "snake_case")]
 pub struct Claim {
-    id: Uuid,
-    no_rawat: String,
+    pub id: Uuid,
+    pub no_rawat: String,
     #[sqlx(rename = "type")]
     #[serde(rename = "type")]
-    claim_type: ClaimType,
-    upload_id: Uuid,
+    pub claim_type: ClaimType,
+    pub upload_id: Uuid,
 }
 
 impl Claim {
