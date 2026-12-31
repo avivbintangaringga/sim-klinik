@@ -44,8 +44,8 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub async fn create<'a>(
-        conn: &'a mut SqliteConnection,
+    pub async fn create(
+        conn: &mut SqliteConnection,
         inpatient_id: &str,
         claim_type: ClaimType,
         upload_id: Uuid,
@@ -65,8 +65,8 @@ impl Claim {
         Ok(claim)
     }
 
-    pub async fn find<'a>(
-        conn: &'a mut SqliteConnection,
+    pub async fn find(
+        conn: &mut SqliteConnection,
         inpatient_id: &str,
         claim_type: ClaimType,
     ) -> anyhow::Result<Claim> {
@@ -87,10 +87,7 @@ pub struct PrimaryClaim {
 }
 
 impl PrimaryClaim {
-    pub async fn find<'a>(
-        conn: &mut SqliteConnection,
-        inpatient_id: &str,
-    ) -> Result<Self, AppError> {
+    pub async fn find(conn: &mut SqliteConnection, inpatient_id: &str) -> Result<Self, AppError> {
         let claim = sqlx::query_as::<Sqlite, Claim>(
             "select * from claims where type = 'primary_claim' and no_rawat = ?",
         )
@@ -114,7 +111,7 @@ impl PrimaryClaim {
         uploads::read_file(&self.upload.name).await
     }
 
-    pub async fn create_or_update<'a>(
+    pub async fn create_or_update(
         conn: &mut SqliteConnection,
         inpatient_id: &str,
         upload: Upload,
@@ -172,7 +169,6 @@ async fn handle_get(
     Ok((StatusCode::OK, headers, file_content))
 }
 
-#[axum::debug_handler]
 async fn handle_post(
     State(state): State<AppState>,
     Base64Path(inpatient_id): Base64Path,

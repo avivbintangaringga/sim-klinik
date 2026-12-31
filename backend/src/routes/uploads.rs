@@ -25,16 +25,13 @@ pub struct Upload {
     pub original_name: String,
 }
 
-pub async fn create_upload<'e, E>(
-    executor: E,
+pub async fn create_upload(
+    conn: &mut SqliteConnection,
     guard: &mut TempFileGuard,
     ext: String,
     data: Bytes,
     original_file_name: String,
-) -> anyhow::Result<Upload>
-where
-    E: Executor<'e, Database = Sqlite>,
-{
+) -> anyhow::Result<Upload> {
     tokio::fs::create_dir_all("uploads").await?;
 
     let uuid = Uuid::now_v7();
@@ -50,7 +47,7 @@ where
     .bind(&uuid)
     .bind(&file_name)
     .bind(&original_file_name)
-    .fetch_one(executor)
+    .fetch_one(&mut *conn)
     .await?;
 
     Ok(result)
