@@ -64,14 +64,14 @@ pub fn register_routes() -> Router<AppState> {
 }
 
 #[derive(Debug, Serialize, FromRow)]
-struct Claim {
+struct ClaimOld {
     no_rawat: String,
     fkpp: Option<Uuid>,
     surat_pernyataan: Option<Uuid>,
     bukti_pelayanan: Option<Uuid>,
 }
 
-impl Claim {
+impl ClaimOld {
     fn empty(no_rawat: String) -> Self {
         Self {
             no_rawat,
@@ -117,8 +117,8 @@ struct Patient {
     no_rkm_medis: String,
 }
 
-async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<Claim>, sqlx::Error> {
-    sqlx::query_as::<sqlx::Sqlite, Claim>("select * from claims where no_rawat = ?")
+async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<ClaimOld>, sqlx::Error> {
+    sqlx::query_as::<sqlx::Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
         .bind(id)
         .fetch_optional(pool)
         .await
@@ -127,13 +127,13 @@ async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<Claim>, sql
 async fn select_or_create_claim(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
-) -> anyhow::Result<Claim> {
+) -> anyhow::Result<ClaimOld> {
     sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat) do nothing")
         .bind(id)
         .execute(&mut **tx)
         .await?;
 
-    sqlx::query_as::<Sqlite, Claim>("select * from claims where no_rawat = ?")
+    sqlx::query_as::<Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
         .bind(id)
         .fetch_one(&mut **tx)
         .await
@@ -143,7 +143,7 @@ async fn select_or_create_claim(
 async fn build_claim_response(
     state: &AppState,
     base_url: String,
-    claim: &Claim,
+    claim: &ClaimOld,
     patient: &Patient,
 ) -> Result<Response, AppError> {
     let no_rawat_b64 = utils::b64_encode(&patient.no_rawat);
@@ -272,7 +272,7 @@ async fn handle_get(
 
     let claim = fetch_claim(&state.db_app, &id)
         .await?
-        .unwrap_or_else(|| Claim::empty(id.clone()));
+        .unwrap_or_else(|| ClaimOld::empty(id.clone()));
 
     let response = build_claim_response(&state, base_url.as_url(), &claim, &patient).await?;
     Ok(ApiResponse::ok(response, None, None))
@@ -480,7 +480,7 @@ async fn handle_upload(
         let updated_claim = if has_updates {
             qb.push(" where no_rawat = ").push_bind(&no_rawat);
             qb.push(" returning *");
-            qb.build_query_as::<Claim>().fetch_one(&mut *tx).await?
+            qb.build_query_as::<ClaimOld>().fetch_one(&mut *tx).await?
         } else {
             claim
         };
