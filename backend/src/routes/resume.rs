@@ -9,7 +9,7 @@ use crate::{
 };
 
 pub fn register_routes() -> Router<AppState> {
-    Router::new().route("/{id}", get(handle_get))
+    Router::new().route("/", get(handle_get))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
