@@ -1,3 +1,5 @@
+use std::fmt::format;
+
 use axum::{
     Router,
     body::Bytes,
@@ -12,7 +14,7 @@ use crate::{
     extractor::Base64Path,
     models::{ApiResponse, AppError},
     routes::{
-        claims::{Claim, ClaimDocument, ClaimType},
+        claims::{Claim, ClaimType},
         uploads::{self, Upload},
     },
     state::AppState,
@@ -23,33 +25,44 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get).post(handle_post).delete(handle_delete))
 }
 
+pub struct BaseClaim {
+    pub claim: Claim,
+    pub upload: Upload,
+}
+
+pub trait ClaimDocument: Sized {
+    async fn find(conn: &mut SqliteConnection, inpatient_id: &str) -> Result<Self, AppError>;
+    async fn upsert(
+        conn: &mut SqliteConnection,
+        inpatient_id: &str,
+        upload: Upload,
+    ) -> Result<Self, AppError>;
+
+    async fn delete(&self, conn: &mut SqliteConnection) -> Result<(), AppError>;
+    async fn read_file(&self) -> Result<Bytes, AppError>;
+    fn url(&self, base_url: String) -> String;
+}
+
 pub struct PrimaryClaim {
     pub claim: Claim,
     pub upload: Upload,
 }
 
-impl PrimaryClaim {
-    pub async fn find(conn: &mut SqliteConnection, inpatient_id: &str) -> Result<Self, AppError> {
-        let claim = sqlx::query_as::<Sqlite, Claim>(
-            "select * from claims where type = 'primary_claim' and no_rawat = ?",
-        )
-        .bind(inpatient_id)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(|_| AppError::NotFound)?;
+impl ClaimDocument for PrimaryClaim {
+    async fn find(conn: &mut SqliteConnection, inpatient_id: &str) -> Result<Self, AppError> {
+        let claim =
+            sqlx::query_as::<Sqlite, Claim>("select * from claims where type = ? and no_rawat = ?")
+                .bind(ClaimType::PrimaryClaim)
+                .bind(inpatient_id)
+                .fetch_one(&mut *conn)
+                .await?;
 
-        let upload = uploads::find_upload(&mut *conn, &claim.upload_id)
-            .await
-            .map_err(|e| AppError::Internal(format!("cannot find upload: {e}")))?;
+        let upload = uploads::find_upload(&mut *conn, &claim.upload_id).await?;
 
         Ok(Self { claim, upload })
     }
 
-    pub async fn read_file(&self) -> anyhow::Result<Bytes> {
-        uploads::read_file(&self.upload.name).await
-    }
-
-    pub async fn create_or_update(
+    async fn upsert(
         conn: &mut SqliteConnection,
         inpatient_id: &str,
         upload: Upload,
@@ -71,17 +84,26 @@ impl PrimaryClaim {
             });
         }
 
-        let claim = Claim::create(&mut *conn, inpatient_id, ClaimType::PrimaryClaim, upload.id)
-            .await
-            .map_err(|e| AppError::Internal(format!("cannot create claim: {e}")))?;
+        let claim =
+            Claim::create(&mut *conn, inpatient_id, ClaimType::PrimaryClaim, upload.id).await?;
 
         Ok(Self { claim, upload })
     }
-}
 
-impl ClaimDocument for PrimaryClaim {
-    fn url(self, base_url: String) -> String {
+    async fn read_file(&self) -> Result<Bytes, AppError> {
+        uploads::read_file(&self.upload.name)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot read file: {e}")))
+    }
+
+    fn url(&self, base_url: String) -> String {
         format!("{}/claims/{}/primary-claim", base_url, self.claim.no_rawat)
+    }
+
+    async fn delete(&self, conn: &mut SqliteConnection) -> Result<(), AppError> {
+        uploads::delete_upload(&mut *conn, &self.upload.id)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot delete file: {e}")))
     }
 }
 
@@ -143,7 +165,7 @@ async fn handle_post(
         .await
         .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
 
-    let claim = PrimaryClaim::create_or_update(&mut *tx, &inpatient_id, upload).await?;
+    let claim = PrimaryClaim::upsert(&mut *tx, &inpatient_id, upload).await?;
 
     tx.commit().await?;
     guard.disarm();
@@ -161,7 +183,6 @@ async fn handle_delete(
 ) -> Result<impl IntoResponse, AppError> {
     let conn = &mut state.db_app.acquire().await?;
     let claim = PrimaryClaim::find(&mut *conn, &inpatient_id).await?;
-    let _ = uploads::delete_upload(&mut *conn, &claim.upload.id).await;
     Ok(ApiResponse::ok(
         claim.claim,
         None,

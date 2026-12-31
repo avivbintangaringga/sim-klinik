@@ -65,10 +65,6 @@ pub fn register_routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
 }
 
-pub trait ClaimDocument {
-    fn url(self, base_url: String) -> String;
-}
-
 #[derive(Debug, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]

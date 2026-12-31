@@ -4,7 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use sqlx::{Error, MySql, Pool};
+use sqlx::{MySql, Pool};
 use tracing::error;
 use typst::{diag::SourceDiagnostic, ecow::EcoVec};
 use typst_as_lib::TypstAsLibError;
@@ -48,14 +48,6 @@ impl<T: Serialize> IntoResponse for ApiResponse<T> {
     }
 }
 
-#[derive(Debug)]
-pub enum AppError {
-    Database(sqlx::Error),
-    NotFound,
-    BadRequest(String),
-    Internal(String),
-}
-
 #[derive(Debug, Serialize)]
 struct ErrorBody {
     status: u16,
@@ -93,6 +85,20 @@ impl IntoResponse for AppError {
         });
 
         (status, body).into_response()
+    }
+}
+
+#[derive(Debug)]
+pub enum AppError {
+    Database(sqlx::Error),
+    NotFound,
+    BadRequest(String),
+    Internal(String),
+}
+
+impl From<anyhow::Error> for AppError {
+    fn from(value: anyhow::Error) -> Self {
+        Self::Internal(value.to_string())
     }
 }
 
@@ -142,7 +148,7 @@ pub struct Hospital {
 }
 
 impl Hospital {
-    pub async fn get(db: &Pool<MySql>) -> Result<Hospital, Error> {
+    pub async fn get(db: &Pool<MySql>) -> Result<Hospital, AppError> {
         let query = sqlx::query!("select * from setting").fetch_one(db).await?;
 
         Ok(Hospital {
