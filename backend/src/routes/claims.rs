@@ -65,7 +65,7 @@ pub fn register_routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(13 * 10 * 1024 * 1024 + 1024 * 1024))
 }
 
-#[derive(Debug, Serialize, Deserialize, sqlx::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum ClaimType {
@@ -75,7 +75,7 @@ pub enum ClaimType {
     LabResult,
 }
 
-#[derive(Debug, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "snake_case")]
 pub struct Claim {
     pub id: Uuid,
@@ -121,6 +121,19 @@ impl Claim {
                 .await?;
 
         Ok(claim)
+    }
+}
+
+struct ClaimData {
+    claim: Claim,
+    upload: Upload,
+}
+
+impl ClaimData {
+    async fn get_data(&self) -> Result<Bytes, AppError> {
+        uploads::read_upload(&self.upload)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot read file: {e}")))
     }
 }
 

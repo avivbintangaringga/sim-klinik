@@ -70,7 +70,11 @@ pub async fn delete_upload(conn: &mut SqliteConnection, id: &Uuid) -> anyhow::Re
     Ok(())
 }
 
-pub async fn read_file(name: &str) -> anyhow::Result<Bytes> {
+pub async fn read_upload(upload: &Upload) -> anyhow::Result<Bytes> {
+    read_file(&upload.name).await
+}
+
+async fn read_file(name: &str) -> anyhow::Result<Bytes> {
     let file_path = path::Path::new("uploads").join(name);
     let bytes = tokio::fs::read(file_path).await?;
     Ok(Bytes::from(bytes))
