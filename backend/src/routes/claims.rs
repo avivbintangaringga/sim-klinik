@@ -211,6 +211,16 @@ async fn handle_get_v2(
         }
     }
 
+    if let Ok(mut pc) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await {
+        if pc.completed().await {
+            let filename = pc.file_name().await;
+            res.push_str("\nadmission order: ");
+            res.push_str(&filename);
+            res.push_str(" | url: ");
+            res.push_str(&pc.url(&base_url.as_url()));
+        }
+    }
+
     Ok(res)
 }
 

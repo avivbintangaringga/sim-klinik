@@ -9,7 +9,8 @@ use serde::Serialize;
 
 use crate::{
     extractor::Base64Path,
-    models::{AppError, Hospital},
+    models::{AppError, DbConnections, Hospital},
+    routes::claims::ClaimDocument,
     state::AppState,
     utils,
 };
@@ -18,8 +19,51 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get))
 }
 
-pub fn url(base_url: &str, inpatient_id: &str) -> String {
-    format!("{}/claims/{}/admission-order", base_url, inpatient_id)
+pub struct AdmissionOrder {
+    no_rawat_encoded: String,
+    no_rkm_medis: String,
+    nm_pasien: String,
+}
+
+impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
+    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
+        let patient_data = sqlx::query!(
+            "select
+            p.nm_pasien,
+            p.no_rkm_medis
+            from reg_periksa rp
+            inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
+            inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+            where rp.no_rawat = ?",
+            inpatient_id
+        )
+        .fetch_one(&mut *conn.mysql)
+        .await?;
+
+        Ok(Self {
+            no_rawat_encoded: utils::b64_encode(inpatient_id),
+            no_rkm_medis: patient_data.no_rkm_medis,
+            nm_pasien: patient_data.nm_pasien.unwrap_or("-".into()),
+        })
+    }
+
+    fn url(&self, base_url: &str) -> String {
+        format!(
+            "{}/api/claims/{}/admission-order",
+            base_url, self.no_rawat_encoded
+        )
+    }
+
+    async fn completed(&mut self) -> bool {
+        true
+    }
+
+    async fn file_name(&mut self) -> String {
+        format!(
+            "Surat Perintah Rawat Inap - [{}] {}.pdf",
+            self.no_rkm_medis, self.nm_pasien
+        )
+    }
 }
 
 #[derive(Debug, Serialize)]
