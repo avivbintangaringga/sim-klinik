@@ -22,7 +22,6 @@ use crate::{
 
 mod admission_order;
 mod examination;
-mod inpatient_proof;
 mod lab_results;
 mod primary_claim;
 mod resume;
@@ -40,10 +39,6 @@ pub fn register_routes() -> Router<AppState> {
         .nest(
             "/{inpatient_id}/examination",
             examination::register_routes(),
-        )
-        .nest(
-            "/{inpatient_id}/inpatient-proof",
-            inpatient_proof::register_routes(),
         )
         .nest(
             "/{inpatient_id}/lab-results",

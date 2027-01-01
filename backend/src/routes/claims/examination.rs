@@ -21,6 +21,10 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get))
 }
 
+pub fn url(base_url: &str, inpatient_id: &str) -> String {
+    format!("{}/claims/{}/examination", base_url, inpatient_id)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 struct Patient {

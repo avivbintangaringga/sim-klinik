@@ -139,7 +139,7 @@ async fn handle_post(
     Ok(ApiResponse::ok(
         claim.claim,
         None,
-        "primary claim created successfully".to_string(),
+        "claim created successfully".to_string(),
     ))
 }
 
