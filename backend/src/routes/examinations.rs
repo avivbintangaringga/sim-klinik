@@ -93,6 +93,10 @@ async fn handle_get(
     .fetch_all(&state.db)
     .await?;
 
+    if data.len() < 1 {
+        return Err(AppError::NotFound);
+    }
+
     let json = serde_json::to_value(data).ok();
     Ok(ApiResponse::ok(json, None, None))
 }

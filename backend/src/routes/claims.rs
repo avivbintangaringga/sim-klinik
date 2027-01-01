@@ -171,24 +171,40 @@ async fn handle_get_v2(
         let filename = pc.file_name().await;
         res.push_str("primary claim: ");
         res.push_str(&filename);
+        res.push_str(" | url: ");
+        res.push_str(&pc.url(&base_url.as_url()));
     }
 
     if let Ok(mut pc) = service_proof::ServiceProof::of(conn, &inpatient_id).await {
         let filename = pc.file_name().await;
         res.push_str("\nservice proof: ");
         res.push_str(&filename);
+        res.push_str(" | url: ");
+        res.push_str(&pc.url(&base_url.as_url()));
     }
 
     if let Ok(mut pc) = service_statement::ServiceStatement::of(conn, &inpatient_id).await {
         let filename = pc.file_name().await;
         res.push_str("\nservice statement: ");
         res.push_str(&filename);
+        res.push_str(" | url: ");
+        res.push_str(&pc.url(&base_url.as_url()));
     }
 
     if let Ok(mut pc) = resume::Resume::of(conn, &inpatient_id).await {
         if pc.completed().await {
             let filename = pc.file_name().await;
             res.push_str("\nresume: ");
+            res.push_str(&filename);
+            res.push_str(" | url: ");
+            res.push_str(&pc.url(&base_url.as_url()));
+        }
+    }
+
+    if let Ok(mut pc) = examination::Examination::of(conn, &inpatient_id).await {
+        if pc.completed().await {
+            let filename = pc.file_name().await;
+            res.push_str("\nexamination: ");
             res.push_str(&filename);
             res.push_str(" | url: ");
             res.push_str(&pc.url(&base_url.as_url()));
