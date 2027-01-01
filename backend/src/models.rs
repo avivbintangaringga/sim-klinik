@@ -4,10 +4,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use sqlx::{MySql, Pool};
+use sqlx::{MySql, MySqlConnection, Pool, SqliteConnection};
 use tracing::error;
 use typst::{diag::SourceDiagnostic, ecow::EcoVec};
 use typst_as_lib::TypstAsLibError;
+
+pub struct DbConnections<'a> {
+    pub sqlite: &'a mut SqliteConnection,
+    pub mysql: &'a mut MySqlConnection,
+}
 
 #[derive(Debug, Serialize)]
 pub struct Metadata {

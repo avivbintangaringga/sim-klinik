@@ -14,7 +14,7 @@ pub fn register_routes() -> Router<AppState> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(rename_all = "kebab-case")]
-pub struct Resume {
+pub struct ResumeData {
     pub no_rawat: String,
     pub kd_dokter: String,
     pub diagnosa_awal: String,
@@ -64,7 +64,7 @@ async fn handle_get(
     Base64Path(id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
     let query = sqlx::query_as!(
-        Resume,
+        ResumeData,
         "select
         rpr.*,
         d.nm_dokter

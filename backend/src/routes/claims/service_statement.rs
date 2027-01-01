@@ -9,9 +9,9 @@ use sqlx::{Sqlite, SqliteConnection};
 
 use crate::{
     extractor::Base64Path,
-    models::{ApiResponse, AppError},
+    models::{ApiResponse, AppError, DbConnections},
     routes::{
-        claims::{Claim, ClaimData, ClaimType},
+        claims::{Claim, ClaimData, ClaimDocument, ClaimType},
         uploads::{self, Upload},
     },
     state::AppState,
@@ -24,8 +24,31 @@ pub fn register_routes() -> Router<AppState> {
 
 const CLAIM_TYPE: ClaimType = ClaimType::ServiceStatement;
 
-pub fn url(base_url: &str, inpatient_id: &str) -> String {
-    format!("{}/claims/{}/service-statement", base_url, inpatient_id)
+pub struct ServiceStatement {
+    data: ClaimData,
+}
+
+impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceStatement {
+    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
+        let data = find(&mut *conn.sqlite, &inpatient_id).await?;
+        Ok(Self { data })
+    }
+
+    fn url(&self, base_url: &str) -> String {
+        format!(
+            "{}/api/claims/{}/service-statement",
+            base_url,
+            &self.data.encoded_id()
+        )
+    }
+
+    async fn completed(&mut self) -> bool {
+        true
+    }
+
+    async fn file_name(&mut self) -> String {
+        String::from(&self.data.upload.original_name)
+    }
 }
 
 async fn find(conn: &mut SqliteConnection, inpatient_id: &str) -> Result<ClaimData, AppError> {

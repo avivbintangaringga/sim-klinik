@@ -10,8 +10,8 @@ use time::macros::format_description;
 
 use crate::{
     extractor::Base64Path,
-    models::{AppError, Hospital},
-    routes::resume::Resume,
+    models::{AppError, DbConnections, Hospital},
+    routes::{claims::ClaimDocument, resume::ResumeData},
     state::AppState,
     utils,
 };
@@ -20,8 +20,64 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get))
 }
 
-pub fn url(base_url: &str, inpatient_id: &str) -> String {
-    format!("{}/claims/{}/resume", base_url, inpatient_id)
+pub struct Resume<'a, 'c> {
+    conn: &'a mut DbConnections<'c>,
+    no_rawat: String,
+    no_rawat_encoded: String,
+    no_rkm_medis: String,
+    nm_pasien: String,
+}
+
+impl<'a, 'c> ClaimDocument<'a, 'c> for Resume<'a, 'c> {
+    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
+        let patient_data = sqlx::query!(
+            "select
+            p.nm_pasien,
+            p.no_rkm_medis
+            from reg_periksa rp
+            inner join kamar_inap ki on rp.no_rawat = ki.no_rawat
+            inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+            where rp.no_rawat = ?",
+            inpatient_id
+        )
+        .fetch_one(&mut *conn.mysql)
+        .await?;
+
+        Ok(Self {
+            conn,
+            no_rawat: String::from(inpatient_id),
+            no_rawat_encoded: utils::b64_encode(inpatient_id),
+            no_rkm_medis: patient_data.no_rkm_medis,
+            nm_pasien: patient_data.nm_pasien.unwrap_or("-".into()),
+        })
+    }
+
+    fn url(&self, base_url: &str) -> String {
+        format!("{}/api/claims/{}/resume", base_url, self.no_rawat_encoded)
+    }
+
+    async fn completed(&mut self) -> bool {
+        sqlx::query_scalar!(
+            "
+                select exists(
+                    select 1 from resume_pasien_ranap rpr
+                    join dokter d on rpr.kd_dokter = d.kd_dokter
+                    where no_rawat = ?
+                ) as \"exists: bool\"
+            ",
+            self.no_rawat
+        )
+        .fetch_one(&mut *self.conn.mysql)
+        .await
+        .unwrap_or(false)
+    }
+
+    async fn file_name(&mut self) -> String {
+        format!(
+            "Resume Medis - [{}] {}.pdf",
+            self.no_rkm_medis, self.nm_pasien
+        )
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -100,7 +156,7 @@ async fn handle_get(
     };
 
     let resume = sqlx::query_as!(
-        Resume,
+        ResumeData,
         "select
         rpr.*,
         d.nm_dokter
@@ -145,7 +201,7 @@ async fn handle_get(
     struct Input {
         hospital: Hospital,
         patient: Patient,
-        resume: Resume,
+        resume: ResumeData,
         meta: Meta,
     }
 

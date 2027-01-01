@@ -1,23 +1,19 @@
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Multipart, State},
+    extract::{DefaultBodyLimit, State},
     response::IntoResponse,
-    routing::{get, post},
+    routing::get,
 };
-use futures::future::{OptionFuture, join_all};
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    Pool, QueryBuilder, Sqlite, SqliteConnection, Transaction, prelude::FromRow, types::Uuid,
-};
-use tracing::warn;
+use sqlx::{Sqlite, SqliteConnection, prelude::FromRow, types::Uuid};
 
 use crate::{
     extractor::{Base64Path, BaseUrl},
-    models::{ApiResponse, AppError},
+    models::{AppError, DbConnections},
     routes::uploads::{self, Upload},
     state::AppState,
-    utils::{self, TempFileGuard},
+    utils::{self},
 };
 
 mod admission_order;
@@ -30,8 +26,8 @@ mod service_statement;
 
 pub fn register_routes() -> Router<AppState> {
     Router::new()
-        .route("/{id}", get(handle_get))
-        .route("/{id}", post(handle_upload))
+        .route("/{id}", get(handle_get_v2))
+        // .route("/{id}", post(handle_upload))
         .nest(
             "/{inpatient_id}/admission-order",
             admission_order::register_routes(),
@@ -125,6 +121,10 @@ struct ClaimData {
 }
 
 impl ClaimData {
+    fn encoded_id(&self) -> String {
+        utils::b64_encode(&self.claim.no_rawat)
+    }
+
     async fn get_data(&self) -> Result<Bytes, AppError> {
         uploads::read_upload(&self.upload)
             .await
@@ -132,445 +132,511 @@ impl ClaimData {
     }
 }
 
-#[derive(Debug, Serialize, FromRow)]
-struct ClaimOld {
-    no_rawat: String,
-    fkpp: Option<Uuid>,
-    surat_pernyataan: Option<Uuid>,
-    bukti_pelayanan: Option<Uuid>,
+pub trait ClaimDocument<'a, 'c> {
+    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError>
+    where
+        Self: Sized;
+    fn url(&self, base_url: &str) -> String;
+    async fn completed(&mut self) -> bool;
+    async fn file_name(&mut self) -> String;
 }
 
-impl ClaimOld {
-    fn empty(no_rawat: String) -> Self {
-        Self {
-            no_rawat,
-            fkpp: None,
-            surat_pernyataan: None,
-            bukti_pelayanan: None,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-enum FileResult {
-    Generated { name: String, url: String },
-    Uploaded { id: Uuid, name: String, url: String },
-}
-
-impl FileResult {
-    fn from_upload(upload: Upload, url: String) -> Self {
-        Self::Uploaded {
-            id: upload.id,
-            name: upload.original_name,
-            url,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Default)]
-struct Response {
-    fkpp: Option<FileResult>,
-    surat_pernyataan: Option<FileResult>,
-    bukti_pelayanan: Option<FileResult>,
-    surat_perintah_ranap: Option<FileResult>,
-    resume_medis: Option<FileResult>,
-    catatan_pemeriksaan: Option<FileResult>,
-    hasil_lab: Vec<FileResult>,
-}
-
-#[derive(Debug, Serialize, FromRow)]
-struct Patient {
-    no_rawat: String,
-    nm_pasien: Option<String>,
-    no_rkm_medis: String,
-}
-
-async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<ClaimOld>, sqlx::Error> {
-    sqlx::query_as::<sqlx::Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-}
-
-async fn select_or_create_claim(
-    tx: &mut Transaction<'_, Sqlite>,
-    id: &str,
-) -> anyhow::Result<ClaimOld> {
-    sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat) do nothing")
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
-
-    sqlx::query_as::<Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
-        .bind(id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(Into::into)
-}
-
-async fn build_claim_response(
-    state: &AppState,
-    base_url: String,
-    claim: &ClaimOld,
-    patient: &Patient,
-) -> Result<Response, AppError> {
-    let no_rawat_b64 = utils::b64_encode(&patient.no_rawat);
-
-    let resume_url = sqlx::query_scalar!(
-        "select exists(select 1 from resume_pasien_ranap where no_rawat = ?) as \"exists: bool\"",
-        &patient.no_rawat
-    )
-    .fetch_one(&state.db)
-    .await?
-    .then_some(format!("{}/api/resume/{}/pdf", &base_url, &no_rawat_b64));
-
-    let examinations_url = sqlx::query_scalar!(
-        "select exists(select 1 from pemeriksaan_ranap where no_rawat = ?) as \"exists: bool\"",
-        &patient.no_rawat
-    )
-    .fetch_one(&state.db)
-    .await?
-    .then_some(format!(
-        "{}/api/examinations/{}/pdf",
-        &base_url, &no_rawat_b64
-    ));
-
-    let lab_results = sqlx::query_scalar::<sqlx::Sqlite, Uuid>(
-        "select upload_id from lab_results where no_rawat = ?",
-    )
-    .bind(&patient.no_rawat)
-    .fetch_all(&state.db_app)
-    .await?;
-
-    let map_upload = async |data: Option<Uuid>| -> Option<Upload> {
-        OptionFuture::from(data.map(async |id| uploads::find_upload(&state.db_app, &id).await))
-            .await
-            .and_then(Result::ok)
-    };
-
-    let get_upload_url = |upload: &Upload| format!("{}/api/uploads/{}", &base_url, &upload.id);
-
-    let fkpp = map_upload(claim.fkpp).await.map(|upload| {
-        let url = get_upload_url(&upload);
-        FileResult::from_upload(upload, url)
-    });
-
-    let surat_pernyataan = map_upload(claim.surat_pernyataan).await.map(|upload| {
-        let url = get_upload_url(&upload);
-        FileResult::from_upload(upload, url)
-    });
-
-    let bukti_pelayanan = map_upload(claim.bukti_pelayanan).await.map(|upload| {
-        let url = get_upload_url(&upload);
-        FileResult::from_upload(upload, url)
-    });
-
-    let surat_perintah_ranap = Some(FileResult::Generated {
-        name: format!(
-            "Surat Perintah Rawat Inap - [{}] {}.pdf",
-            patient.no_rkm_medis,
-            patient.nm_pasien.as_deref().unwrap_or_default()
-        ),
-        url: format!("{}/api/warrants/{}/pdf", &base_url, &no_rawat_b64),
-    });
-
-    let resume_medis = resume_url.map(|url| FileResult::Generated {
-        name: format!(
-            "Resume Medis - [{}] {}.pdf",
-            patient.no_rkm_medis,
-            patient.nm_pasien.as_deref().unwrap_or_default()
-        ),
-        url,
-    });
-
-    let catatan_pemeriksaan = examinations_url.map(|url| FileResult::Generated {
-        name: format!(
-            "Catatan Pemeriksaan - [{}] {}.pdf",
-            patient.no_rkm_medis,
-            patient.nm_pasien.as_deref().unwrap_or_default()
-        ),
-        url,
-    });
-
-    let hasil_lab_tasks = lab_results
-        .iter()
-        .map(|id| uploads::find_upload(&state.db_app, id));
-
-    let hasil_lab = join_all(hasil_lab_tasks)
-        .await
-        .into_iter()
-        .filter_map(Result::ok)
-        .map(|upload| {
-            let url = get_upload_url(&upload);
-            FileResult::from_upload(upload, url)
-        })
-        .collect::<Vec<_>>();
-
-    let response = Response {
-        fkpp,
-        surat_pernyataan,
-        bukti_pelayanan,
-        surat_perintah_ranap,
-        resume_medis,
-        catatan_pemeriksaan,
-        hasil_lab,
-    };
-
-    Ok(response)
-}
-
-async fn handle_get(
+async fn handle_get_v2(
     State(state): State<AppState>,
     base_url: BaseUrl,
-    Base64Path(id): Base64Path,
+    Base64Path(inpatient_id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
-    let patient = sqlx::query_as!(
-        Patient,
-        "select
-        rp.no_rawat,
-        p.nm_pasien,
-        p.no_rkm_medis
+    let patient_exists = sqlx::query_scalar!(
+        "select exists (select 1
         from reg_periksa rp
         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
-        where rp.no_rawat = ? and status_lanjut = 'Ranap'",
-        id
+        where rp.no_rawat = ? and status_lanjut = 'Ranap') as \"exists: bool\"",
+        &inpatient_id
     )
     .fetch_one(&state.db)
     .await?;
 
-    let claim = fetch_claim(&state.db_app, &id)
-        .await?
-        .unwrap_or_else(|| ClaimOld::empty(id.clone()));
+    if !patient_exists {
+        return Err(AppError::NotFound);
+    }
 
-    let response = build_claim_response(&state, base_url.as_url(), &claim, &patient).await?;
-    Ok(ApiResponse::ok(response, None, None))
+    let sqlite = &mut state.db_app.acquire().await?;
+    let mysql = &mut state.db.acquire().await?;
+
+    let conn = &mut DbConnections { sqlite, mysql };
+
+    let mut res = String::new();
+
+    if let Ok(mut pc) = primary_claim::PrimaryClaim::of(conn, &inpatient_id).await {
+        let filename = pc.file_name().await;
+        res.push_str("primary claim: ");
+        res.push_str(&filename);
+    }
+
+    if let Ok(mut pc) = service_proof::ServiceProof::of(conn, &inpatient_id).await {
+        let filename = pc.file_name().await;
+        res.push_str("\nservice proof: ");
+        res.push_str(&filename);
+    }
+
+    if let Ok(mut pc) = service_statement::ServiceStatement::of(conn, &inpatient_id).await {
+        let filename = pc.file_name().await;
+        res.push_str("\nservice statement: ");
+        res.push_str(&filename);
+    }
+
+    if let Ok(mut pc) = resume::Resume::of(conn, &inpatient_id).await {
+        if pc.completed().await {
+            let filename = pc.file_name().await;
+            res.push_str("\nresume: ");
+            res.push_str(&filename);
+            res.push_str(" | url: ");
+            res.push_str(&pc.url(&base_url.as_url()));
+        }
+    }
+
+    Ok(res)
 }
 
-async fn handle_upload(
-    State(state): State<AppState>,
-    base_url: BaseUrl,
-    Base64Path(id): Base64Path,
-    mut multipart: Multipart,
-) -> Result<impl IntoResponse, AppError> {
-    let patient = sqlx::query_as!(
-        Patient,
-        "select
-        rp.no_rawat,
-        p.nm_pasien,
-        p.no_rkm_medis
-        from reg_periksa rp
-        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
-        where rp.no_rawat = ? and status_lanjut = 'Ranap'",
-        id
-    )
-    .fetch_one(&state.db)
-    .await?;
-
-    struct FileInfo {
-        name: String,
-        data: Bytes,
-    }
-
-    let mut fkpp = None;
-    let mut surat_pernyataan = None;
-    let mut bukti_pelayanan = None;
-    let mut hasil_lab: Vec<FileInfo> = Vec::new();
-
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| AppError::BadRequest("bad upload request".into()))?
-    {
-        let name = field.name().unwrap_or_default().to_owned();
-
-        if !matches!(
-            name.as_str(),
-            "fkpp" | "surat_pernyataan" | "bukti_pelayanan" | "hasil_lab"
-        ) {
-            continue;
-        }
-
-        let file_name = field.file_name().unwrap_or_default().to_owned();
-        let file_data = field
-            .bytes()
-            .await
-            .map_err(|_| AppError::BadRequest("cannot read uploaded file".into()))?;
-
-        if file_name.is_empty() || file_data.is_empty() {
-            continue;
-        }
-
-        if file_data.len() > state.config.max_upload_size {
-            return Err(AppError::BadRequest(format!(
-                "{name} is larger than the configured size limit"
-            )));
-        }
-
-        if !file_data.starts_with(b"%PDF-") {
-            return Err(AppError::BadRequest(format!("{name} is not a pdf file")));
-        }
-
-        match name.as_str() {
-            "fkpp" => {
-                fkpp = Some(FileInfo {
-                    name: file_name,
-                    data: file_data,
-                })
-            }
-            "surat_pernyataan" => {
-                surat_pernyataan = Some(FileInfo {
-                    name: file_name,
-                    data: file_data,
-                })
-            }
-            "bukti_pelayanan" => {
-                bukti_pelayanan = Some(FileInfo {
-                    name: file_name,
-                    data: file_data,
-                })
-            }
-            _ => {
-                if hasil_lab.len() >= 10 {
-                    return Err(AppError::BadRequest(
-                        "hasil_lab file should be less or equal than 10".into(),
-                    ));
-                }
-
-                hasil_lab.push(FileInfo {
-                    name: file_name,
-                    data: file_data,
-                })
-            }
-        }
-    }
-
-    if fkpp.is_none()
-        && surat_pernyataan.is_none()
-        && bukti_pelayanan.is_none()
-        && hasil_lab.is_empty()
-    {
-        return Err(AppError::BadRequest(
-            "at least one of the field must be populated".into(),
-        ));
-    }
-
-    let db_app = state.db_app.clone();
-    let no_rawat = id.clone();
-
-    let response = tokio::spawn(async move {
-        let mut guard = TempFileGuard::new();
-        let mut tx = db_app.begin().await?;
-
-        let claim = select_or_create_claim(&mut tx, &id)
-            .await
-            .map_err(|e| AppError::Internal(format!("cannot find nor create claim: {e}")))?;
-
-        let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("update claims set ");
-        let mut separated = qb.separated(", ");
-        let mut has_updates = false;
-        let mut delete_upload_ids: Vec<Uuid> = Vec::new();
-
-        if let Some(data) = fkpp {
-            if let Some(upload_id) = claim.fkpp {
-                delete_upload_ids.push(upload_id);
-            }
-
-            let upload =
-                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
-                    .await
-                    .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
-
-            separated.push("fkpp = ").push_bind_unseparated(upload.id);
-            has_updates = true;
-        }
-
-        if let Some(data) = surat_pernyataan {
-            if let Some(upload_id) = claim.surat_pernyataan {
-                delete_upload_ids.push(upload_id);
-            }
-
-            let upload =
-                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
-                    .await
-                    .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
-
-            separated
-                .push("surat_pernyataan = ")
-                .push_bind_unseparated(upload.id);
-            has_updates = true;
-        }
-
-        if let Some(data) = bukti_pelayanan {
-            if let Some(upload_id) = claim.bukti_pelayanan {
-                delete_upload_ids.push(upload_id);
-            }
-
-            let upload =
-                uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
-                    .await
-                    .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
-
-            separated
-                .push("bukti_pelayanan = ")
-                .push_bind_unseparated(upload.id);
-            has_updates = true;
-        }
-
-        if !hasil_lab.is_empty() {
-            let old_ids = sqlx::query_scalar::<Sqlite, Uuid>(
-                "delete from lab_results where no_rawat = ? returning upload_id",
-            )
-            .bind(&id)
-            .fetch_all(&mut *tx)
-            .await?;
-
-            delete_upload_ids.extend(old_ids);
-
-            for data in hasil_lab {
-                let upload = uploads::create_upload(
-                    &mut *tx,
-                    &mut guard,
-                    "pdf".into(),
-                    data.data,
-                    data.name,
-                )
-                .await
-                .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
-
-                sqlx::query("insert into lab_results (no_rawat, upload_id) values (?, ?)")
-                    .bind(&id)
-                    .bind(&upload.id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
-
-        let updated_claim = if has_updates {
-            qb.push(" where no_rawat = ").push_bind(&no_rawat);
-            qb.push(" returning *");
-            qb.build_query_as::<ClaimOld>().fetch_one(&mut *tx).await?
-        } else {
-            claim
-        };
-
-        tx.commit().await?;
-        guard.disarm();
-
-        let conn = &mut state.db_app.acquire().await?;
-        for upload_id in delete_upload_ids {
-            if let Err(e) = uploads::delete_upload(&mut *conn, &upload_id).await {
-                warn!("failed to delete upload {upload_id}: {e:#}");
-            }
-        }
-
-        let response =
-            build_claim_response(&state, base_url.as_url(), &updated_claim, &patient).await?;
-
-        Ok::<Response, AppError>(response)
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("upload task panicked: {e}")))??;
-
-    Ok(ApiResponse::ok(response, None, None))
-}
+// #[derive(Debug, Serialize, FromRow)]
+// struct ClaimOld {
+//     no_rawat: String,
+//     fkpp: Option<Uuid>,
+//     surat_pernyataan: Option<Uuid>,
+//     bukti_pelayanan: Option<Uuid>,
+// }
+//
+// impl ClaimOld {
+//     fn empty(no_rawat: String) -> Self {
+//         Self {
+//             no_rawat,
+//             fkpp: None,
+//             surat_pernyataan: None,
+//             bukti_pelayanan: None,
+//         }
+//     }
+// }
+//
+// #[derive(Debug, Serialize)]
+// #[serde(untagged)]
+// enum FileResult {
+//     Generated { name: String, url: String },
+//     Uploaded { id: Uuid, name: String, url: String },
+// }
+//
+// impl FileResult {
+//     fn from_upload(upload: Upload, url: String) -> Self {
+//         Self::Uploaded {
+//             id: upload.id,
+//             name: upload.original_name,
+//             url,
+//         }
+//     }
+// }
+//
+// #[derive(Debug, Serialize, Default)]
+// struct Response {
+//     fkpp: Option<FileResult>,
+//     surat_pernyataan: Option<FileResult>,
+//     bukti_pelayanan: Option<FileResult>,
+//     surat_perintah_ranap: Option<FileResult>,
+//     resume_medis: Option<FileResult>,
+//     catatan_pemeriksaan: Option<FileResult>,
+//     hasil_lab: Vec<FileResult>,
+// }
+//
+// #[derive(Debug, Serialize, FromRow)]
+// struct Patient {
+//     no_rawat: String,
+//     nm_pasien: Option<String>,
+//     no_rkm_medis: String,
+// }
+//
+// async fn fetch_claim(pool: &Pool<Sqlite>, id: &str) -> Result<Option<ClaimOld>, sqlx::Error> {
+//     sqlx::query_as::<sqlx::Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
+//         .bind(id)
+//         .fetch_optional(pool)
+//         .await
+// }
+//
+// async fn select_or_create_claim(
+//     tx: &mut Transaction<'_, Sqlite>,
+//     id: &str,
+// ) -> anyhow::Result<ClaimOld> {
+//     sqlx::query("insert into claims (no_rawat) values (?) on conflict (no_rawat) do nothing")
+//         .bind(id)
+//         .execute(&mut **tx)
+//         .await?;
+//
+//     sqlx::query_as::<Sqlite, ClaimOld>("select * from claims where no_rawat = ?")
+//         .bind(id)
+//         .fetch_one(&mut **tx)
+//         .await
+//         .map_err(Into::into)
+// }
+//
+// async fn build_claim_response(
+//     state: &AppState,
+//     base_url: String,
+//     claim: &ClaimOld,
+//     patient: &Patient,
+// ) -> Result<Response, AppError> {
+//     let no_rawat_b64 = utils::b64_encode(&patient.no_rawat);
+//
+//     let resume_url = sqlx::query_scalar!(
+//         "select exists(select 1 from resume_pasien_ranap where no_rawat = ?) as \"exists: bool\"",
+//         &patient.no_rawat
+//     )
+//     .fetch_one(&state.db)
+//     .await?
+//     .then_some(format!("{}/api/resume/{}/pdf", &base_url, &no_rawat_b64));
+//
+//     let examinations_url = sqlx::query_scalar!(
+//         "select exists(select 1 from pemeriksaan_ranap where no_rawat = ?) as \"exists: bool\"",
+//         &patient.no_rawat
+//     )
+//     .fetch_one(&state.db)
+//     .await?
+//     .then_some(format!(
+//         "{}/api/examinations/{}/pdf",
+//         &base_url, &no_rawat_b64
+//     ));
+//
+//     let lab_results = sqlx::query_scalar::<sqlx::Sqlite, Uuid>(
+//         "select upload_id from lab_results where no_rawat = ?",
+//     )
+//     .bind(&patient.no_rawat)
+//     .fetch_all(&state.db_app)
+//     .await?;
+//
+//     let map_upload = async |data: Option<Uuid>| -> Option<Upload> {
+//         OptionFuture::from(data.map(async |id| uploads::find_upload(&state.db_app, &id).await))
+//             .await
+//             .and_then(Result::ok)
+//     };
+//
+//     let get_upload_url = |upload: &Upload| format!("{}/api/uploads/{}", &base_url, &upload.id);
+//
+//     let fkpp = map_upload(claim.fkpp).await.map(|upload| {
+//         let url = get_upload_url(&upload);
+//         FileResult::from_upload(upload, url)
+//     });
+//
+//     let surat_pernyataan = map_upload(claim.surat_pernyataan).await.map(|upload| {
+//         let url = get_upload_url(&upload);
+//         FileResult::from_upload(upload, url)
+//     });
+//
+//     let bukti_pelayanan = map_upload(claim.bukti_pelayanan).await.map(|upload| {
+//         let url = get_upload_url(&upload);
+//         FileResult::from_upload(upload, url)
+//     });
+//
+//     let surat_perintah_ranap = Some(FileResult::Generated {
+//         name: format!(
+//             "Surat Perintah Rawat Inap - [{}] {}.pdf",
+//             patient.no_rkm_medis,
+//             patient.nm_pasien.as_deref().unwrap_or_default()
+//         ),
+//         url: format!("{}/api/warrants/{}/pdf", &base_url, &no_rawat_b64),
+//     });
+//
+//     let resume_medis = resume_url.map(|url| FileResult::Generated {
+//         name: format!(
+//             "Resume Medis - [{}] {}.pdf",
+//             patient.no_rkm_medis,
+//             patient.nm_pasien.as_deref().unwrap_or_default()
+//         ),
+//         url,
+//     });
+//
+//     let catatan_pemeriksaan = examinations_url.map(|url| FileResult::Generated {
+//         name: format!(
+//             "Catatan Pemeriksaan - [{}] {}.pdf",
+//             patient.no_rkm_medis,
+//             patient.nm_pasien.as_deref().unwrap_or_default()
+//         ),
+//         url,
+//     });
+//
+//     let hasil_lab_tasks = lab_results
+//         .iter()
+//         .map(|id| uploads::find_upload(&state.db_app, id));
+//
+//     let hasil_lab = join_all(hasil_lab_tasks)
+//         .await
+//         .into_iter()
+//         .filter_map(Result::ok)
+//         .map(|upload| {
+//             let url = get_upload_url(&upload);
+//             FileResult::from_upload(upload, url)
+//         })
+//         .collect::<Vec<_>>();
+//
+//     let response = Response {
+//         fkpp,
+//         surat_pernyataan,
+//         bukti_pelayanan,
+//         surat_perintah_ranap,
+//         resume_medis,
+//         catatan_pemeriksaan,
+//         hasil_lab,
+//     };
+//
+//     Ok(response)
+// }
+//
+// async fn handle_get(
+//     State(state): State<AppState>,
+//     base_url: BaseUrl,
+//     Base64Path(id): Base64Path,
+// ) -> Result<impl IntoResponse, AppError> {
+//     let patient = sqlx::query_as!(
+//         Patient,
+//         "select
+//         rp.no_rawat,
+//         p.nm_pasien,
+//         p.no_rkm_medis
+//         from reg_periksa rp
+//         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+//         where rp.no_rawat = ? and status_lanjut = 'Ranap'",
+//         id
+//     )
+//     .fetch_one(&state.db)
+//     .await?;
+//
+//     let claim = fetch_claim(&state.db_app, &id)
+//         .await?
+//         .unwrap_or_else(|| ClaimOld::empty(id.clone()));
+//
+//     let response = build_claim_response(&state, base_url.as_url(), &claim, &patient).await?;
+//     Ok(ApiResponse::ok(response, None, None))
+// }
+//
+// async fn handle_upload(
+//     State(state): State<AppState>,
+//     base_url: BaseUrl,
+//     Base64Path(id): Base64Path,
+//     mut multipart: Multipart,
+// ) -> Result<impl IntoResponse, AppError> {
+//     let patient = sqlx::query_as!(
+//         Patient,
+//         "select
+//         rp.no_rawat,
+//         p.nm_pasien,
+//         p.no_rkm_medis
+//         from reg_periksa rp
+//         inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+//         where rp.no_rawat = ? and status_lanjut = 'Ranap'",
+//         id
+//     )
+//     .fetch_one(&state.db)
+//     .await?;
+//
+//     struct FileInfo {
+//         name: String,
+//         data: Bytes,
+//     }
+//
+//     let mut fkpp = None;
+//     let mut surat_pernyataan = None;
+//     let mut bukti_pelayanan = None;
+//     let mut hasil_lab: Vec<FileInfo> = Vec::new();
+//
+//     while let Some(field) = multipart
+//         .next_field()
+//         .await
+//         .map_err(|_| AppError::BadRequest("bad upload request".into()))?
+//     {
+//         let name = field.name().unwrap_or_default().to_owned();
+//
+//         if !matches!(
+//             name.as_str(),
+//             "fkpp" | "surat_pernyataan" | "bukti_pelayanan" | "hasil_lab"
+//         ) {
+//             continue;
+//         }
+//
+//         let file_name = field.file_name().unwrap_or_default().to_owned();
+//         let file_data = field
+//             .bytes()
+//             .await
+//             .map_err(|_| AppError::BadRequest("cannot read uploaded file".into()))?;
+//
+//         if file_name.is_empty() || file_data.is_empty() {
+//             continue;
+//         }
+//
+//         if file_data.len() > state.config.max_upload_size {
+//             return Err(AppError::BadRequest(format!(
+//                 "{name} is larger than the configured size limit"
+//             )));
+//         }
+//
+//         if !file_data.starts_with(b"%PDF-") {
+//             return Err(AppError::BadRequest(format!("{name} is not a pdf file")));
+//         }
+//
+//         match name.as_str() {
+//             "fkpp" => {
+//                 fkpp = Some(FileInfo {
+//                     name: file_name,
+//                     data: file_data,
+//                 })
+//             }
+//             "surat_pernyataan" => {
+//                 surat_pernyataan = Some(FileInfo {
+//                     name: file_name,
+//                     data: file_data,
+//                 })
+//             }
+//             "bukti_pelayanan" => {
+//                 bukti_pelayanan = Some(FileInfo {
+//                     name: file_name,
+//                     data: file_data,
+//                 })
+//             }
+//             _ => {
+//                 if hasil_lab.len() >= 10 {
+//                     return Err(AppError::BadRequest(
+//                         "hasil_lab file should be less or equal than 10".into(),
+//                     ));
+//                 }
+//
+//                 hasil_lab.push(FileInfo {
+//                     name: file_name,
+//                     data: file_data,
+//                 })
+//             }
+//         }
+//     }
+//
+//     if fkpp.is_none()
+//         && surat_pernyataan.is_none()
+//         && bukti_pelayanan.is_none()
+//         && hasil_lab.is_empty()
+//     {
+//         return Err(AppError::BadRequest(
+//             "at least one of the field must be populated".into(),
+//         ));
+//     }
+//
+//     let db_app = state.db_app.clone();
+//     let no_rawat = id.clone();
+//
+//     let response = tokio::spawn(async move {
+//         let mut guard = TempFileGuard::new();
+//         let mut tx = db_app.begin().await?;
+//
+//         let claim = select_or_create_claim(&mut tx, &id)
+//             .await
+//             .map_err(|e| AppError::Internal(format!("cannot find nor create claim: {e}")))?;
+//
+//         let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("update claims set ");
+//         let mut separated = qb.separated(", ");
+//         let mut has_updates = false;
+//         let mut delete_upload_ids: Vec<Uuid> = Vec::new();
+//
+//         if let Some(data) = fkpp {
+//             if let Some(upload_id) = claim.fkpp {
+//                 delete_upload_ids.push(upload_id);
+//             }
+//
+//             let upload =
+//                 uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
+//                     .await
+//                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
+//
+//             separated.push("fkpp = ").push_bind_unseparated(upload.id);
+//             has_updates = true;
+//         }
+//
+//         if let Some(data) = surat_pernyataan {
+//             if let Some(upload_id) = claim.surat_pernyataan {
+//                 delete_upload_ids.push(upload_id);
+//             }
+//
+//             let upload =
+//                 uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
+//                     .await
+//                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
+//
+//             separated
+//                 .push("surat_pernyataan = ")
+//                 .push_bind_unseparated(upload.id);
+//             has_updates = true;
+//         }
+//
+//         if let Some(data) = bukti_pelayanan {
+//             if let Some(upload_id) = claim.bukti_pelayanan {
+//                 delete_upload_ids.push(upload_id);
+//             }
+//
+//             let upload =
+//                 uploads::create_upload(&mut *tx, &mut guard, "pdf".into(), data.data, data.name)
+//                     .await
+//                     .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
+//
+//             separated
+//                 .push("bukti_pelayanan = ")
+//                 .push_bind_unseparated(upload.id);
+//             has_updates = true;
+//         }
+//
+//         if !hasil_lab.is_empty() {
+//             let old_ids = sqlx::query_scalar::<Sqlite, Uuid>(
+//                 "delete from lab_results where no_rawat = ? returning upload_id",
+//             )
+//             .bind(&id)
+//             .fetch_all(&mut *tx)
+//             .await?;
+//
+//             delete_upload_ids.extend(old_ids);
+//
+//             for data in hasil_lab {
+//                 let upload = uploads::create_upload(
+//                     &mut *tx,
+//                     &mut guard,
+//                     "pdf".into(),
+//                     data.data,
+//                     data.name,
+//                 )
+//                 .await
+//                 .map_err(|e| AppError::Internal(format!("cannot create upload: {e}")))?;
+//
+//                 sqlx::query("insert into lab_results (no_rawat, upload_id) values (?, ?)")
+//                     .bind(&id)
+//                     .bind(&upload.id)
+//                     .execute(&mut *tx)
+//                     .await?;
+//             }
+//         }
+//
+//         let updated_claim = if has_updates {
+//             qb.push(" where no_rawat = ").push_bind(&no_rawat);
+//             qb.push(" returning *");
+//             qb.build_query_as::<ClaimOld>().fetch_one(&mut *tx).await?
+//         } else {
+//             claim
+//         };
+//
+//         tx.commit().await?;
+//         guard.disarm();
+//
+//         let conn = &mut state.db_app.acquire().await?;
+//         for upload_id in delete_upload_ids {
+//             if let Err(e) = uploads::delete_upload(&mut *conn, &upload_id).await {
+//                 warn!("failed to delete upload {upload_id}: {e:#}");
+//             }
+//         }
+//
+//         let response =
+//             build_claim_response(&state, base_url.as_url(), &updated_claim, &patient).await?;
+//
+//         Ok::<Response, AppError>(response)
+//     })
+//     .await
+//     .map_err(|e| AppError::Internal(format!("upload task panicked: {e}")))??;
+//
+//     Ok(ApiResponse::ok(response, None, None))
+// }
