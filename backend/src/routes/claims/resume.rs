@@ -105,7 +105,8 @@ async fn handle_get(
     State(state): State<AppState>,
     Base64Path(id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
-    let hospital = Hospital::get(&state.db).await?;
+    let conn = &mut state.db.acquire().await?;
+    let hospital = Hospital::get(conn).await?;
     let patient_data = sqlx::query!(
         "select
         p.nm_pasien,

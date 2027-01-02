@@ -153,8 +153,10 @@ pub struct Hospital {
 }
 
 impl Hospital {
-    pub async fn get(db: &Pool<MySql>) -> Result<Hospital, AppError> {
-        let query = sqlx::query!("select * from setting").fetch_one(db).await?;
+    pub async fn get(conn: &mut MySqlConnection) -> Result<Hospital, AppError> {
+        let query = sqlx::query!("select * from setting")
+            .fetch_one(&mut *conn)
+            .await?;
 
         Ok(Hospital {
             name: query.nama_instansi,

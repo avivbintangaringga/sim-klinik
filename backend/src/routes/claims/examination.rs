@@ -136,7 +136,8 @@ async fn handle_get(
     .fetch_all(&state.db)
     .await?;
 
-    let hospital_data = Hospital::get(&state.db).await?;
+    let conn = &mut state.db.acquire().await?;
+    let hospital_data = Hospital::get(conn).await?;
 
     let patient_data = sqlx::query!(
         "select

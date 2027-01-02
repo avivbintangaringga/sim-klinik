@@ -6,12 +6,14 @@ use axum::{
     routing::get,
 };
 use serde::Serialize;
+use sqlx::MySqlConnection;
 
 use crate::{
     extractor::Base64Path,
     models::{AppError, DbConnections, Hospital},
     routes::claims::ClaimDocument,
     state::AppState,
+    typst_generator::TypstGenerator,
     utils,
 };
 
@@ -20,6 +22,7 @@ pub fn register_routes() -> Router<AppState> {
 }
 
 pub struct AdmissionOrder {
+    no_rawat: String,
     no_rawat_encoded: String,
     no_rkm_medis: String,
     nm_pasien: String,
@@ -41,6 +44,7 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
         .await?;
 
         Ok(Self {
+            no_rawat: String::from(inpatient_id),
             no_rawat_encoded: utils::b64_encode(inpatient_id),
             no_rkm_medis: patient_data.no_rkm_medis,
             nm_pasien: patient_data.nm_pasien.unwrap_or("-".into()),
@@ -63,6 +67,23 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
             "Surat Perintah Rawat Inap - [{}] {}.pdf",
             self.no_rkm_medis, self.nm_pasien
         )
+    }
+}
+
+impl AdmissionOrder {
+    pub async fn get_pdf(
+        &mut self,
+        conn: &mut MySqlConnection,
+        generator: &TypstGenerator,
+    ) -> Result<Vec<u8>, AppError> {
+        let completed = self.completed().await;
+        if completed {
+            get_pdf(&mut *conn, generator, &self.no_rawat).await
+        } else {
+            Err(AppError::BadRequest(
+                "claim document is not available yet".into(),
+            ))
+        }
     }
 }
 
@@ -91,10 +112,11 @@ struct Input {
     meta: Meta,
 }
 
-async fn handle_get(
-    State(state): State<AppState>,
-    Base64Path(inpatient_id): Base64Path,
-) -> Result<impl IntoResponse, AppError> {
+async fn get_pdf(
+    conn: &mut MySqlConnection,
+    generator: &TypstGenerator,
+    inpatient_id: &str,
+) -> Result<Vec<u8>, AppError> {
     let data = sqlx::query!(
         "select
         p.nm_pasien,
@@ -113,10 +135,10 @@ async fn handle_get(
         where rp.no_rawat = ?",
         inpatient_id
     )
-    .fetch_one(&state.db)
+    .fetch_one(&mut *conn)
     .await?;
 
-    let hospital = Hospital::get(&state.db).await?;
+    let hospital = Hospital::get(&mut *conn).await?;
 
     let umur = format!(
         "{} {}",
@@ -152,7 +174,26 @@ async fn handle_get(
         },
     };
 
-    let pdf = state.typst.pdf("admission-order.typ", Some(input))?;
+    generator.pdf("admission-order.typ", Some(input))
+}
+
+async fn handle_get(
+    State(state): State<AppState>,
+    Base64Path(inpatient_id): Base64Path,
+) -> Result<impl IntoResponse, AppError> {
+    let data = sqlx::query!(
+        "select
+        p.nm_pasien
+        from reg_periksa rp
+        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+        where rp.no_rawat = ?",
+        inpatient_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    let mut conn = state.db.acquire().await?;
+    let pdf = get_pdf(&mut conn, &state.typst, &inpatient_id).await?;
 
     let mut headers = HeaderMap::new();
     headers.insert(
