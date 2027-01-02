@@ -43,6 +43,11 @@ pub fn b64_encode(input: impl AsRef<[u8]>) -> String {
     URL_SAFE_NO_PAD.encode(input)
 }
 
+pub fn b64_decode(input: &str) -> anyhow::Result<String> {
+    let bytes = URL_SAFE_NO_PAD.decode(input)?;
+    Ok(String::from_utf8(bytes)?)
+}
+
 pub fn date_to_str_id(date: &Date) -> String {
     let month = match date.month() {
         time::Month::January => "Januari",

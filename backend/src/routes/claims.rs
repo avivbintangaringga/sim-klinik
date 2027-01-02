@@ -26,8 +26,7 @@ mod service_statement;
 
 pub fn register_routes() -> Router<AppState> {
     Router::new()
-        .route("/{id}", get(handle_get_v2))
-        // .route("/{id}", post(handle_upload))
+        .route("/{id}", get(handle_get))
         .nest(
             "/{inpatient_id}/admission-order",
             admission_order::register_routes(),
@@ -141,7 +140,7 @@ pub trait ClaimDocument<'a, 'c> {
     async fn file_name(&mut self) -> String;
 }
 
-async fn handle_get_v2(
+async fn handle_get(
     State(state): State<AppState>,
     base_url: BaseUrl,
     Base64Path(inpatient_id): Base64Path,
@@ -212,12 +211,25 @@ async fn handle_get_v2(
     }
 
     if let Ok(mut pc) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await {
-        if pc.completed().await {
-            let filename = pc.file_name().await;
-            res.push_str("\nadmission order: ");
-            res.push_str(&filename);
+        let filename = pc.file_name().await;
+        res.push_str("\nadmission order: ");
+        res.push_str(&filename);
+        res.push_str(" | url: ");
+        res.push_str(&pc.url(&base_url.as_url()));
+    }
+
+    if let Ok(mut pc) = lab_results::LabResults::of(conn, &inpatient_id).await {
+        let filename = pc.file_name().await;
+        res.push_str("\nlab results: ");
+        res.push_str(&filename);
+        res.push_str(" | url: ");
+        res.push_str(&pc.url(&base_url.as_url()));
+
+        for lr in pc.list_all(&state.db_app, &base_url.as_url()).await? {
+            res.push_str("\nlab results item: ");
+            res.push_str(&lr.file_name);
             res.push_str(" | url: ");
-            res.push_str(&pc.url(&base_url.as_url()));
+            res.push_str(&lr.url);
         }
     }
 
