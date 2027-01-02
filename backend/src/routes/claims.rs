@@ -10,7 +10,7 @@ use sqlx::{Sqlite, SqliteConnection, prelude::FromRow, types::Uuid};
 
 use crate::{
     extractor::{Base64Path, BaseUrl},
-    models::{AppError, DbConnections},
+    models::{ApiResponse, AppError, DbConnections},
     routes::uploads::{self, Upload},
     state::AppState,
     utils::{self},
@@ -146,6 +146,24 @@ pub trait ClaimDocument<'a, 'c> {
     async fn file_name(&mut self) -> String;
 }
 
+#[derive(Debug, Serialize)]
+struct ClaimResult {
+    name: String,
+    url: String,
+}
+
+#[derive(Debug, Serialize, Default)]
+struct Response {
+    primary_claim: Option<ClaimResult>,
+    service_statement: Option<ClaimResult>,
+    service_proof: Option<ClaimResult>,
+    admission_order: Option<ClaimResult>,
+    resume: Option<ClaimResult>,
+    examination: Option<ClaimResult>,
+    lab_results: Vec<ClaimResult>,
+    is_completed: bool,
+}
+
 async fn handle_get(
     State(state): State<AppState>,
     base_url: BaseUrl,
@@ -170,76 +188,80 @@ async fn handle_get(
 
     let conn = &mut DbConnections { sqlite, mysql };
 
-    let mut res = String::new();
+    let mut completed = true;
+    let mut response = Response::default();
 
-    if let Ok(mut pc) = primary_claim::PrimaryClaim::of(conn, &inpatient_id).await {
-        let filename = pc.file_name().await;
-        res.push_str("primary claim: ");
-        res.push_str(&filename);
-        res.push_str(" | url: ");
-        res.push_str(&pc.url(&base_url.as_url()));
+    if let Ok(mut claim) = primary_claim::PrimaryClaim::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.primary_claim = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
     }
 
-    if let Ok(mut pc) = service_proof::ServiceProof::of(conn, &inpatient_id).await {
-        let filename = pc.file_name().await;
-        res.push_str("\nservice proof: ");
-        res.push_str(&filename);
-        res.push_str(" | url: ");
-        res.push_str(&pc.url(&base_url.as_url()));
+    if let Ok(mut claim) = service_statement::ServiceStatement::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.service_statement = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
     }
 
-    if let Ok(mut pc) = service_statement::ServiceStatement::of(conn, &inpatient_id).await {
-        let filename = pc.file_name().await;
-        res.push_str("\nservice statement: ");
-        res.push_str(&filename);
-        res.push_str(" | url: ");
-        res.push_str(&pc.url(&base_url.as_url()));
+    if let Ok(mut claim) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.admission_order = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
     }
 
-    if let Ok(mut pc) = resume::Resume::of(conn, &inpatient_id).await {
-        if pc.completed().await {
-            let filename = pc.file_name().await;
-            res.push_str("\nresume: ");
-            res.push_str(&filename);
-            res.push_str(" | url: ");
-            res.push_str(&pc.url(&base_url.as_url()));
+    if let Ok(mut claim) = service_proof::ServiceProof::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.service_proof = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = resume::Resume::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.resume = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = examination::Examination::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(&base_url.as_url());
+        response.examination = Some(ClaimResult { name, url });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(claims) = lab_results::LabResults::of(conn, &inpatient_id).await {
+        for claim in claims.list_all(&state.db_app, &base_url.as_url()).await? {
+            let name = claim.file_name;
+            let url = claim.url;
+            response.lab_results.push(ClaimResult { name, url });
         }
     }
 
-    if let Ok(mut pc) = examination::Examination::of(conn, &inpatient_id).await {
-        if pc.completed().await {
-            let filename = pc.file_name().await;
-            res.push_str("\nexamination: ");
-            res.push_str(&filename);
-            res.push_str(" | url: ");
-            res.push_str(&pc.url(&base_url.as_url()));
-        }
-    }
+    response.is_completed = completed;
 
-    if let Ok(mut pc) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await {
-        let filename = pc.file_name().await;
-        res.push_str("\nadmission order: ");
-        res.push_str(&filename);
-        res.push_str(" | url: ");
-        res.push_str(&pc.url(&base_url.as_url()));
-    }
-
-    if let Ok(mut pc) = lab_results::LabResults::of(conn, &inpatient_id).await {
-        let filename = pc.file_name().await;
-        res.push_str("\nlab results: ");
-        res.push_str(&filename);
-        res.push_str(" | url: ");
-        res.push_str(&pc.url(&base_url.as_url()));
-
-        for lr in pc.list_all(&state.db_app, &base_url.as_url()).await? {
-            res.push_str("\nlab results item: ");
-            res.push_str(&lr.file_name);
-            res.push_str(" | url: ");
-            res.push_str(&lr.url);
-        }
-    }
-
-    Ok(res)
+    Ok(ApiResponse::ok(response, None, None))
 }
 
 // #[derive(Debug, Serialize, FromRow)]

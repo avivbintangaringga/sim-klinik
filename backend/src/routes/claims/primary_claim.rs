@@ -5,7 +5,7 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use sqlx::{MySqlConnection, Sqlite, SqliteConnection};
+use sqlx::{Sqlite, SqliteConnection};
 
 use crate::{
     extractor::Base64Path,
@@ -15,7 +15,6 @@ use crate::{
         uploads::{self, Upload},
     },
     state::AppState,
-    typst_generator::TypstGenerator,
     utils::{self, TempFileGuard},
 };
 
@@ -27,7 +26,7 @@ const CLAIM_TYPE: ClaimType = ClaimType::PrimaryClaim;
 
 pub struct PrimaryClaim<'a, 'c> {
     conn: &'a mut DbConnections<'c>,
-    data: ClaimData,
+    pub data: ClaimData,
 }
 
 impl<'a, 'c> ClaimDocument<'a, 'c> for PrimaryClaim<'a, 'c> {
