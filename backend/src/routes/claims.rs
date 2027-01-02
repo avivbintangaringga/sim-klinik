@@ -63,6 +63,9 @@ pub enum ClaimType {
     ServiceStatement,
     ServiceProof,
     LabResult,
+    Resume,
+    Examination,
+    AdmissionOrder,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
