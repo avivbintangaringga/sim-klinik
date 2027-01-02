@@ -2,9 +2,11 @@ use axum::{
     Router,
     body::Bytes,
     extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::IntoResponse,
     routing::get,
 };
+use lopdf::{Document, Object, ObjectId, dictionary};
 use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, SqliteConnection, prelude::FromRow, types::Uuid};
 
@@ -325,6 +327,114 @@ async fn read_claims(
     Ok(result)
 }
 
+const INHERITED_KEYS: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
+
+fn materialize_inherited(doc: &mut Document, page_id: ObjectId) -> Result<(), lopdf::Error> {
+    let mut inherited: Vec<(&'static [u8], Object)> = Vec::new();
+    let mut next = match doc.get_dictionary(page_id)?.get(b"Parent") {
+        Ok(Object::Reference(id)) => Some(*id),
+        _ => None,
+    };
+
+    while let Some(parent_id) = next {
+        let parent = doc.get_dictionary(parent_id)?;
+        let is_pages = matches!(
+            parent.get(b"Type"),
+            Ok(Object::Name(name)) if name.as_slice() == b"Pages"
+        );
+        if !is_pages {
+            break;
+        }
+
+        for key in INHERITED_KEYS {
+            if let Ok(value) = parent.get(key)
+                && !inherited.iter().any(|(k, _)| *k == key)
+            {
+                inherited.push((key, value.clone()));
+            }
+        }
+
+        next = match parent.get(b"Parent") {
+            Ok(Object::Reference(id)) => Some(*id),
+            _ => None,
+        };
+    }
+
+    let page = doc.get_dictionary_mut(page_id)?;
+    for (key, value) in inherited {
+        if page.get(key).is_err() {
+            page.set(key, value);
+        }
+    }
+
+    Ok(())
+}
+
+fn merge_pdfs(pdfs: Vec<Vec<u8>>) -> Result<Vec<u8>, AppError> {
+    if pdfs.is_empty() {
+        return Err(AppError::BadRequest("no documents to merge".into()));
+    }
+    if pdfs.len() == 1 {
+        return Ok(pdfs.into_iter().next().unwrap());
+    }
+
+    let mut merged = Document::with_version("1.7");
+    let pages_id = merged.new_object_id();
+    let catalog_id = merged.new_object_id();
+    let mut kids: Vec<Object> = Vec::new();
+
+    for bytes in pdfs {
+        let mut doc = Document::load_mem(&bytes)
+            .map_err(|e| AppError::Internal(format!("cannot parse pdf: {e}")))?;
+
+        let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
+        for page_id in page_ids {
+            materialize_inherited(&mut doc, page_id)
+                .map_err(|e| AppError::Internal(format!("cannot read pdf page: {e}")))?;
+        }
+
+        doc.renumber_objects_with(merged.max_id + 1);
+        merged.max_id = doc.max_id;
+
+        for page_id in doc.get_pages().into_values() {
+            doc.get_dictionary_mut(page_id)
+                .map_err(|e| AppError::Internal(format!("cannot read pdf page: {e}")))?
+                .set("Parent", Object::Reference(pages_id));
+            kids.push(Object::Reference(page_id));
+        }
+
+        merged.objects.extend(doc.objects);
+    }
+
+    let count = kids.len() as i64;
+    merged.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => Object::Array(kids),
+            "Count" => count,
+        }),
+    );
+    merged.objects.insert(
+        catalog_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => Object::Reference(pages_id),
+        }),
+    );
+    merged.trailer.set("Root", Object::Reference(catalog_id));
+
+    let _ = merged.prune_objects();
+    merged.compress();
+
+    let mut out = Vec::new();
+    merged
+        .save_to(&mut out)
+        .map_err(|e| AppError::Internal(format!("cannot write merged pdf: {e}")))?;
+
+    Ok(out)
+}
+
 async fn handle_get(
     State(state): State<AppState>,
     base_url: BaseUrl,
@@ -354,14 +464,43 @@ async fn handle_merge(
     base_url: BaseUrl,
     Base64Path(inpatient_id): Base64Path,
 ) -> Result<impl IntoResponse, AppError> {
+    let data = sqlx::query!(
+        "select
+        p.nm_pasien
+        from reg_periksa rp
+        inner join pasien p on rp.no_rkm_medis = p.no_rkm_medis
+        where rp.no_rawat = ?",
+        inpatient_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
     let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, false).await?;
-    if claims.is_completed {
-        let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, true).await?;
-        let _pdfs = claims.into_pdfs();
-        Ok("")
-    } else {
-        Err(BadRequest(
+    if !claims.is_completed {
+        return Err(BadRequest(
             "some of the required claim documents is not completed yet".into(),
-        ))
+        ));
     }
+
+    let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, true).await?;
+    let pdfs = claims.into_pdfs();
+
+    let merged = tokio::task::spawn_blocking(move || merge_pdfs(pdfs))
+        .await
+        .map_err(|e| AppError::Internal(format!("merge task failed: {e}")))??;
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/pdf"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!(
+            "inline; filename=\"Berkas Klaim - {}.pdf\"",
+            data.nm_pasien.unwrap_or("Pasien".into())
+        ))?,
+    );
+
+    Ok((StatusCode::OK, headers, merged))
 }
