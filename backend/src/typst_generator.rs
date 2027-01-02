@@ -1,7 +1,7 @@
-use std::{fmt::Display, time::Instant};
+use std::fmt::Display;
 
 use serde::Serialize;
-use tracing::{info, warn};
+use tracing::warn;
 use typst::foundations::Dict;
 use typst_as_lib::{TypstEngine, conversions::IntoFileId};
 use typst_layout::PagedDocument;
@@ -22,9 +22,6 @@ impl TypstGenerator {
         file: impl IntoFileId + Display + Copy,
         input: Option<impl Serialize>,
     ) -> Result<Vec<u8>, AppError> {
-        info!("compiling pdf: {file}");
-        let start = Instant::now();
-
         let compile_result = match input {
             Some(input) => {
                 let input_value = serde_json::to_value(&input)?;
@@ -43,8 +40,6 @@ impl TypstGenerator {
 
         let doc: PagedDocument = compile_result.output?;
         let pdf = typst_pdf::pdf(&doc, &Default::default())?;
-        let elapsed = start.elapsed();
-        info!("pdf compile and generation finished in {elapsed:.2?}");
         Ok(pdf)
     }
 }
