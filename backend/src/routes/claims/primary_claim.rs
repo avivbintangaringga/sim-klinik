@@ -56,9 +56,9 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for PrimaryClaim<'a, 'c> {
 impl<'a, 'c> PrimaryClaim<'a, 'c> {
     pub async fn get_pdf(&mut self) -> Result<Vec<u8>, AppError> {
         let completed = self.completed().await;
-        // TODO: fetch
         if completed {
-            Ok(Vec::new())
+            let data = self.data.get_data().await?;
+            Ok(data)
         } else {
             Err(AppError::BadRequest(
                 "claim document is not available yet".into(),
@@ -119,7 +119,7 @@ async fn handle_get(
     let conn = &mut state.db_app.acquire().await?;
     let claim = find(&mut *conn, &inpatient_id).await?;
     let file_content = claim
-        .get_data()
+        .get_data_bytes()
         .await
         .map_err(|_| AppError::Internal("cannot read file".into()))?;
 

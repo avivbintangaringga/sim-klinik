@@ -45,6 +45,8 @@ pub struct LabResult {
     pub id: Uuid,
     pub url: String,
     pub file_name: String,
+    #[serde(skip)]
+    upload: Upload,
 }
 
 impl<'a, 'c> ClaimDocument<'a, 'c> for LabResults {
@@ -79,14 +81,22 @@ impl LabResults {
             .into_iter()
             .map(|cd| LabResult {
                 id: cd.claim.id,
-                file_name: cd.upload.original_name,
+                file_name: cd.upload.original_name.clone(),
                 url: format!(
                     "{}/api/claims/{}/lab-results/{}",
                     base_url, self.encoded_id, cd.claim.id
                 ),
+                upload: cd.upload,
             })
             .collect::<Vec<_>>();
 
+        Ok(data)
+    }
+}
+
+impl LabResult {
+    pub async fn get_pdf(&self) -> Result<Vec<u8>, AppError> {
+        let data = uploads::read_upload(&self.upload).await?;
         Ok(data)
     }
 }
@@ -207,7 +217,7 @@ async fn handle_get(
     let conn = &mut state.db_app.acquire().await?;
     let claim = find(&mut *conn, &inpatient_id, &params.claim_id).await?;
     let file_content = claim
-        .get_data()
+        .get_data_bytes()
         .await
         .map_err(|_| AppError::Internal("cannot read file".into()))?;
 

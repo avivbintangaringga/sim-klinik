@@ -124,7 +124,13 @@ impl ClaimData {
         utils::b64_encode(&self.claim.no_rawat)
     }
 
-    async fn get_data(&self) -> Result<Bytes, AppError> {
+    async fn get_data_bytes(&self) -> Result<Bytes, AppError> {
+        uploads::read_upload_bytes(&self.upload)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot read file: {e}")))
+    }
+
+    async fn get_data(&self) -> Result<Vec<u8>, AppError> {
         uploads::read_upload(&self.upload)
             .await
             .map_err(|e| AppError::Internal(format!("cannot read file: {e}")))

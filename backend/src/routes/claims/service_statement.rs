@@ -24,14 +24,15 @@ pub fn register_routes() -> Router<AppState> {
 
 const CLAIM_TYPE: ClaimType = ClaimType::ServiceStatement;
 
-pub struct ServiceStatement {
+pub struct ServiceStatement<'a, 'c> {
+    conn: &'a mut DbConnections<'c>,
     data: ClaimData,
 }
 
-impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceStatement {
+impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceStatement<'a, 'c> {
     async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
         let data = find(&mut *conn.sqlite, &inpatient_id).await?;
-        Ok(Self { data })
+        Ok(Self { conn, data })
     }
 
     fn url(&self, base_url: &str) -> String {
@@ -48,6 +49,20 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceStatement {
 
     async fn file_name(&mut self) -> String {
         String::from(&self.data.upload.original_name)
+    }
+}
+
+impl<'a, 'c> ServiceStatement<'a, 'c> {
+    pub async fn get_pdf(&mut self) -> Result<Vec<u8>, AppError> {
+        let completed = self.completed().await;
+        if completed {
+            let data = self.data.get_data().await?;
+            Ok(data)
+        } else {
+            Err(AppError::BadRequest(
+                "claim document is not available yet".into(),
+            ))
+        }
     }
 }
 
@@ -103,7 +118,7 @@ async fn handle_get(
     let conn = &mut state.db_app.acquire().await?;
     let claim = find(&mut *conn, &inpatient_id).await?;
     let file_content = claim
-        .get_data()
+        .get_data_bytes()
         .await
         .map_err(|_| AppError::Internal("cannot read file".into()))?;
 

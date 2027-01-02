@@ -70,14 +70,19 @@ pub async fn delete_upload(conn: &mut SqliteConnection, id: &Uuid) -> anyhow::Re
     Ok(())
 }
 
-pub async fn read_upload(upload: &Upload) -> anyhow::Result<Bytes> {
+pub async fn read_upload_bytes(upload: &Upload) -> anyhow::Result<Bytes> {
+    let bytes = read_upload(upload).await?;
+    Ok(Bytes::from(bytes))
+}
+
+pub async fn read_upload(upload: &Upload) -> anyhow::Result<Vec<u8>> {
     read_file(&upload.name).await
 }
 
-async fn read_file(name: &str) -> anyhow::Result<Bytes> {
+async fn read_file(name: &str) -> anyhow::Result<Vec<u8>> {
     let file_path = path::Path::new("uploads").join(name);
     let bytes = tokio::fs::read(file_path).await?;
-    Ok(Bytes::from(bytes))
+    Ok(bytes)
 }
 
 pub async fn find_upload<'e, E>(executor: E, id: &Uuid) -> anyhow::Result<Upload>
