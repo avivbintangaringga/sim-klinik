@@ -3,6 +3,12 @@ name = "backend"
 version = "0.1.0"
 edition = "2024"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [dependencies]
 anyhow = "1.0.105"
 axum = { version = "0.8.9", features = ["macros", "multipart"] }
