@@ -5,7 +5,7 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use sqlx::{Sqlite, SqliteConnection};
+use sqlx::{MySqlConnection, Sqlite, SqliteConnection};
 
 use crate::{
     extractor::Base64Path,
@@ -15,6 +15,7 @@ use crate::{
         uploads::{self, Upload},
     },
     state::AppState,
+    typst_generator::TypstGenerator,
     utils::{self, TempFileGuard},
 };
 
@@ -24,14 +25,15 @@ pub fn register_routes() -> Router<AppState> {
 
 const CLAIM_TYPE: ClaimType = ClaimType::PrimaryClaim;
 
-pub struct PrimaryClaim {
+pub struct PrimaryClaim<'a, 'c> {
+    conn: &'a mut DbConnections<'c>,
     data: ClaimData,
 }
 
-impl<'a, 'c> ClaimDocument<'a, 'c> for PrimaryClaim {
+impl<'a, 'c> ClaimDocument<'a, 'c> for PrimaryClaim<'a, 'c> {
     async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
         let data = find(&mut *conn.sqlite, &inpatient_id).await?;
-        Ok(Self { data })
+        Ok(Self { conn, data })
     }
 
     fn url(&self, base_url: &str) -> String {
@@ -48,6 +50,20 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for PrimaryClaim {
 
     async fn file_name(&mut self) -> String {
         String::from(&self.data.upload.original_name)
+    }
+}
+
+impl<'a, 'c> PrimaryClaim<'a, 'c> {
+    pub async fn get_pdf(&mut self) -> Result<Vec<u8>, AppError> {
+        let completed = self.completed().await;
+        // TODO: fetch
+        if completed {
+            Ok(Vec::new())
+        } else {
+            Err(AppError::BadRequest(
+                "claim document is not available yet".into(),
+            ))
+        }
     }
 }
 

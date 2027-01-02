@@ -21,14 +21,15 @@ pub fn register_routes() -> Router<AppState> {
     Router::new().route("/", get(handle_get))
 }
 
-pub struct AdmissionOrder {
+pub struct AdmissionOrder<'a, 'c> {
+    conn: &'a mut DbConnections<'c>,
     no_rawat: String,
     no_rawat_encoded: String,
     no_rkm_medis: String,
     nm_pasien: String,
 }
 
-impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
+impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder<'a, 'c> {
     async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
         let patient_data = sqlx::query!(
             "select
@@ -44,6 +45,7 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
         .await?;
 
         Ok(Self {
+            conn,
             no_rawat: String::from(inpatient_id),
             no_rawat_encoded: utils::b64_encode(inpatient_id),
             no_rkm_medis: patient_data.no_rkm_medis,
@@ -70,15 +72,11 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for AdmissionOrder {
     }
 }
 
-impl AdmissionOrder {
-    pub async fn get_pdf(
-        &mut self,
-        conn: &mut MySqlConnection,
-        generator: &TypstGenerator,
-    ) -> Result<Vec<u8>, AppError> {
+impl<'a, 'c> AdmissionOrder<'a, 'c> {
+    pub async fn get_pdf(&mut self, generator: &TypstGenerator) -> Result<Vec<u8>, AppError> {
         let completed = self.completed().await;
         if completed {
-            get_pdf(&mut *conn, generator, &self.no_rawat).await
+            get_pdf(&mut *self.conn.mysql, generator, &self.no_rawat).await
         } else {
             Err(AppError::BadRequest(
                 "claim document is not available yet".into(),
