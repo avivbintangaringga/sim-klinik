@@ -12,9 +12,9 @@ use uuid::Uuid;
 
 use crate::{
     extractor::{Base64Path, BaseUrl},
-    models::{ApiResponse, AppError, DbConnections},
+    models::{ApiResponse, AppError},
     routes::{
-        claims::{Claim, ClaimData, ClaimDocument, ClaimType},
+        claims::{Claim, ClaimData, ClaimType},
         uploads::{self, Upload},
     },
     state::AppState,
@@ -49,28 +49,14 @@ pub struct LabResult {
     upload: Upload,
 }
 
-impl<'a, 'c> ClaimDocument<'a, 'c> for LabResults {
-    async fn of(_conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
-        Ok(Self {
+impl LabResults {
+    pub fn new(inpatient_id: &str) -> Self {
+        Self {
             inpatient_id: String::from(inpatient_id),
             encoded_id: utils::b64_encode(inpatient_id),
-        })
+        }
     }
 
-    fn url(&self, base_url: &str) -> String {
-        format!("{}/api/claims/{}/lab-results", base_url, &self.encoded_id)
-    }
-
-    async fn completed(&mut self) -> bool {
-        true
-    }
-
-    async fn file_name(&mut self) -> String {
-        String::new()
-    }
-}
-
-impl LabResults {
     pub async fn list_all(
         &self,
         pool: &SqlitePool,

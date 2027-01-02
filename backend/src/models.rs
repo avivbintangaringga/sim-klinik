@@ -4,7 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use sqlx::{MySql, MySqlConnection, Pool, SqliteConnection};
+use sqlx::{MySqlConnection, SqliteConnection};
 use tracing::error;
 use typst::{diag::SourceDiagnostic, ecow::EcoVec};
 use typst_as_lib::TypstAsLibError;

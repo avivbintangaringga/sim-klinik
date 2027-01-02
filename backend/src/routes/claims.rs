@@ -10,10 +10,15 @@ use sqlx::{Sqlite, SqliteConnection, prelude::FromRow, types::Uuid};
 
 use crate::{
     extractor::{Base64Path, BaseUrl},
-    models::{ApiResponse, AppError, DbConnections},
+    models::{
+        ApiResponse,
+        AppError::{self, BadRequest},
+        DbConnections,
+    },
     routes::uploads::{self, Upload},
     state::AppState,
-    utils::{self},
+    typst_generator::TypstGenerator,
+    utils,
 };
 
 mod admission_order;
@@ -26,7 +31,8 @@ mod service_statement;
 
 pub fn register_routes() -> Router<AppState> {
     Router::new()
-        .route("/{id}", get(handle_get))
+        .route("/{inpatient_id}", get(handle_get))
+        .route("/{inpatient_id}/merge", get(handle_merge))
         .nest(
             "/{inpatient_id}/admission-order",
             admission_order::register_routes(),
@@ -140,23 +146,24 @@ impl ClaimData {
     }
 }
 
-pub trait ClaimDocument<'a, 'c> {
-    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError>
-    where
-        Self: Sized;
+pub trait ClaimDocument<'a, 'c>: Sized {
+    async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError>;
     fn url(&self, base_url: &str) -> String;
     async fn completed(&mut self) -> bool;
     async fn file_name(&mut self) -> String;
+    async fn pdf(&mut self, generator: &TypstGenerator) -> Result<Vec<u8>, AppError>;
 }
 
 #[derive(Debug, Serialize)]
 struct ClaimResult {
     name: String,
     url: String,
+    #[serde(skip)]
+    pdf: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Serialize, Default)]
-struct Response {
+struct ClaimWrapper {
     primary_claim: Option<ClaimResult>,
     service_statement: Option<ClaimResult>,
     service_proof: Option<ClaimResult>,
@@ -165,6 +172,157 @@ struct Response {
     examination: Option<ClaimResult>,
     lab_results: Vec<ClaimResult>,
     is_completed: bool,
+}
+
+impl ClaimWrapper {
+    fn into_pdfs(self) -> Vec<Vec<u8>> {
+        let Self {
+            primary_claim,
+            service_statement,
+            admission_order,
+            service_proof,
+            resume,
+            examination,
+            lab_results,
+            ..
+        } = self;
+
+        [
+            primary_claim,
+            service_statement,
+            admission_order,
+            service_proof,
+            resume,
+            examination,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(lab_results)
+        .filter_map(|c| c.pdf)
+        .collect()
+    }
+}
+
+async fn read_claims(
+    state: &AppState,
+    base_url: &str,
+    inpatient_id: &str,
+    include_pdf: bool,
+) -> Result<ClaimWrapper, AppError> {
+    let mut completed = true;
+    let mut result = ClaimWrapper::default();
+
+    let sqlite = &mut state.db_app.acquire().await?;
+    let mysql = &mut state.db.acquire().await?;
+    let conn = &mut DbConnections { sqlite, mysql };
+
+    if let Ok(mut claim) = primary_claim::PrimaryClaim::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.primary_claim = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = service_statement::ServiceStatement::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.service_statement = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.admission_order = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = service_proof::ServiceProof::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.service_proof = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = resume::Resume::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.resume = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    if let Ok(mut claim) = examination::Examination::of(conn, &inpatient_id).await
+        && claim.completed().await
+    {
+        let name = claim.file_name().await;
+        let url = claim.url(base_url);
+        let pdf = if include_pdf {
+            Some(claim.pdf(&state.typst).await?)
+        } else {
+            None
+        };
+        result.examination = Some(ClaimResult { name, url, pdf });
+    } else {
+        completed = false;
+    }
+
+    let lab = lab_results::LabResults::new(&inpatient_id);
+    for claim in lab.list_all(&state.db_app, base_url).await? {
+        let pdf = if include_pdf {
+            Some(claim.get_pdf().await?)
+        } else {
+            None
+        };
+        result.lab_results.push(ClaimResult {
+            name: claim.file_name,
+            url: claim.url,
+            pdf,
+        });
+    }
+
+    result.is_completed = completed;
+
+    Ok(result)
 }
 
 async fn handle_get(
@@ -186,87 +344,27 @@ async fn handle_get(
         return Err(AppError::NotFound);
     }
 
-    let sqlite = &mut state.db_app.acquire().await?;
-    let mysql = &mut state.db.acquire().await?;
+    let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, false).await?;
 
-    let conn = &mut DbConnections { sqlite, mysql };
-
-    let mut completed = true;
-    let mut response = Response::default();
-
-    if let Ok(mut claim) = primary_claim::PrimaryClaim::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.primary_claim = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(mut claim) = service_statement::ServiceStatement::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.service_statement = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(mut claim) = admission_order::AdmissionOrder::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.admission_order = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(mut claim) = service_proof::ServiceProof::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.service_proof = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(mut claim) = resume::Resume::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.resume = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(mut claim) = examination::Examination::of(conn, &inpatient_id).await
-        && claim.completed().await
-    {
-        let name = claim.file_name().await;
-        let url = claim.url(&base_url.as_url());
-        response.examination = Some(ClaimResult { name, url });
-    } else {
-        completed = false;
-    }
-
-    if let Ok(claims) = lab_results::LabResults::of(conn, &inpatient_id).await {
-        for claim in claims.list_all(&state.db_app, &base_url.as_url()).await? {
-            let name = claim.file_name;
-            let url = claim.url;
-            response.lab_results.push(ClaimResult { name, url });
-        }
-    }
-
-    response.is_completed = completed;
-
-    Ok(ApiResponse::ok(response, None, None))
+    Ok(ApiResponse::ok(claims, None, None))
 }
 
+async fn handle_merge(
+    State(state): State<AppState>,
+    base_url: BaseUrl,
+    Base64Path(inpatient_id): Base64Path,
+) -> Result<impl IntoResponse, AppError> {
+    let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, false).await?;
+    if claims.is_completed {
+        let claims = read_claims(&state, &base_url.as_url(), &inpatient_id, true).await?;
+        let _pdfs = claims.into_pdfs();
+        Ok("")
+    } else {
+        Err(BadRequest(
+            "some of the required claim documents is not completed yet".into(),
+        ))
+    }
+}
 // #[derive(Debug, Serialize, FromRow)]
 // struct ClaimOld {
 //     no_rawat: String,

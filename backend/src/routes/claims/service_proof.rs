@@ -15,6 +15,7 @@ use crate::{
         uploads::{self, Upload},
     },
     state::AppState,
+    typst_generator::TypstGenerator,
     utils::{self, TempFileGuard},
 };
 
@@ -24,15 +25,14 @@ pub fn register_routes() -> Router<AppState> {
 
 const CLAIM_TYPE: ClaimType = ClaimType::ServiceProof;
 
-pub struct ServiceProof<'a, 'c> {
-    conn: &'a mut DbConnections<'c>,
+pub struct ServiceProof {
     data: ClaimData,
 }
 
-impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceProof<'a, 'c> {
+impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceProof {
     async fn of(conn: &'a mut DbConnections<'c>, inpatient_id: &str) -> Result<Self, AppError> {
         let data = find(&mut *conn.sqlite, &inpatient_id).await?;
-        Ok(Self { conn, data })
+        Ok(Self { data })
     }
 
     fn url(&self, base_url: &str) -> String {
@@ -50,19 +50,9 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for ServiceProof<'a, 'c> {
     async fn file_name(&mut self) -> String {
         String::from(&self.data.upload.original_name)
     }
-}
 
-impl<'a, 'c> ServiceProof<'a, 'c> {
-    pub async fn get_pdf(&mut self) -> Result<Vec<u8>, AppError> {
-        let completed = self.completed().await;
-        if completed {
-            let data = self.data.get_data().await?;
-            Ok(data)
-        } else {
-            Err(AppError::BadRequest(
-                "claim document is not available yet".into(),
-            ))
-        }
+    async fn pdf(&mut self, _generator: &TypstGenerator) -> Result<Vec<u8>, AppError> {
+        self.data.get_data().await
     }
 }
 

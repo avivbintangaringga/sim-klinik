@@ -87,18 +87,9 @@ impl<'a, 'c> ClaimDocument<'a, 'c> for Examination<'a, 'c> {
             self.no_rkm_medis, self.nm_pasien
         )
     }
-}
 
-impl<'a, 'c> Examination<'a, 'c> {
-    pub async fn get_pdf(&mut self, generator: &TypstGenerator) -> Result<Vec<u8>, AppError> {
-        let completed = self.completed().await;
-        if completed {
-            get_pdf(&mut self.conn.mysql, generator, &self.no_rawat).await
-        } else {
-            Err(AppError::BadRequest(
-                "claim document is not available yet".into(),
-            ))
-        }
+    async fn pdf(&mut self, generator: &TypstGenerator) -> Result<Vec<u8>, AppError> {
+        get_pdf(&mut self.conn.mysql, generator, &self.no_rawat).await
     }
 }
 
